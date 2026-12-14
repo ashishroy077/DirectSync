@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/aboutpage.tsx","./src/components/diagnosticspanel.tsx","./src/components/librarypage.tsx","./src/components/livemonitor.tsx","./src/components/settingspage.tsx","./src/components/storagebreakdown.tsx","./src/components/wifisyncpanel.tsx"],"version":"5.9.3"}

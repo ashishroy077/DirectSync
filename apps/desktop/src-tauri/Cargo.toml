@@ -1,0 +1,32 @@
+[package]
+name = "directsync-desktop"
+version = "0.2.0"
+description = "DirectSync — Deterministic Phone (iOS & Android) to PC Photo Backup Desktop App"
+authors = ["DirectSync Contributors"]
+edition = "2021"
+
+[lib]
+name = "directsync_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[workspace]
+
+[features]
+default = ["usb", "custom-protocol"]
+usb = ["directsync-core/usb"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+directsync-core = { path = "../../../crates/directsync-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

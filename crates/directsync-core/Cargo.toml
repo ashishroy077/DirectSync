@@ -1,0 +1,51 @@
+[package]
+name = "directsync-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+usb = ["dep:idevice", "dep:rusbmux", "dep:nusb", "dep:rsa", "dep:pkcs8", "dep:rand"]
+mock = []
+
+[dependencies]
+async-trait.workspace = true
+base64 = "0.22"
+blake3.workspace = true
+chrono.workspace = true
+idevice = { version = "=0.1.65", features = ["usbmuxd", "afc"], optional = true }
+if-addrs.workspace = true
+kamadak-exif.workspace = true
+mdns-sd.workspace = true
+nusb = { version = "0.2", optional = true }
+pkcs8 = { version = "0.10", features = ["pem"], optional = true }
+plist.workspace = true
+rand = { version = "0.8", optional = true }
+rsa = { version = "0.9", features = ["pem"], optional = true }
+rusbmux = { workspace = true, optional = true }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Devices_PortableDevices",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+] }

@@ -1,0 +1,20 @@
+﻿# Dependencies
+node_modules/
+
+# Rust / Tauri build artifacts
+target/
+**/target/
+
+# Dist & bundled outputs
+dist/
+build/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
