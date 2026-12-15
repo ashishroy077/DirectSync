@@ -52,6 +52,7 @@ export async function diagnoseEnvironment(): Promise<EnvironmentDiagnostics> {
       usb: {
         usbmuxd_reachable: false,
         usbmuxd_endpoint: "127.0.0.1:27015",
+        usbmuxd_usb_devices: 0,
         embedded_rusbmux_enabled: true,
         embedded_usb_devices: 0,
         active_backend: "embedded_rusbmux_idle",
@@ -134,7 +135,7 @@ export async function loadSettings(): Promise<AppSettings> {
       launchAtLogin: false,
       autoSyncOnUsb: false,
       autoStartWifi: false,
-      useDeviceSubfolder: false,
+      useDeviceSubfolder: true,
       theme: "light",
       mirrorDestPath: "",
       weeklyVerifyEnabled: false,
@@ -164,6 +165,7 @@ export async function scanLibrary(
     androidRoots?: string[];
     extractMotionPhotos?: boolean;
     preferredPlatform?: PreferredPlatform;
+    useDeviceSubfolder?: boolean;
   },
   onProgress?: (ev: ScanProgressEvent) => void
 ): Promise<ScanReport> {
@@ -242,10 +244,19 @@ export async function scanLibrary(
       androidRoots: filters?.androidRoots ?? ["/DCIM", "/Pictures", "/Movies"],
       extractMotionPhotos: filters?.extractMotionPhotos ?? false,
       preferredPlatform: filters?.preferredPlatform ?? "auto",
+      useDeviceSubfolder: filters?.useDeviceSubfolder ?? true,
     });
   } finally {
     unlisten();
   }
+}
+
+export async function pauseSync(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return true;
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("pause_sync");
 }
 
 export async function cancelSync(): Promise<boolean> {
@@ -482,6 +493,14 @@ export async function setTrayBehavior(minimizeToTray: boolean): Promise<boolean>
   }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<boolean>("set_tray_behavior", { minimizeToTray });
+}
+
+export async function listDeviceSubfolders(destPath: string): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string[]>("list_device_subfolders", { destPath });
 }
 
 export async function getConnectedDeviceInfo(): Promise<RemoteDeviceInfo | null> {

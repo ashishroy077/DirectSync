@@ -2,14 +2,15 @@ use directsync_core::db::Database;
 use directsync_core::media::transcode::{SidecarTools, TranscodeMode};
 use directsync_core::models::{
     default_android_roots, parse_filter_date, BackedUpAsset, FolderPattern, SafeToClearSummary,
-    ScanReport, SessionSummary, StorageAnalyticsSummary, SyncOptions, SyncReport, VerifyReport,
+    ScanReport, SessionStatus, SessionSummary, StorageAnalyticsSummary, SyncOptions, SyncReport,
+    VerifyReport,
 };
 use directsync_core::platform::extract_thumbnail_data_url;
 use directsync_core::source::afc::{diagnose_usb_environment_async, UsbEnvironmentStatus};
 use directsync_core::source::mtp::{diagnose_android_environment_async, AndroidEnvironmentStatus};
 use directsync_core::source::{MediaSource, RemoteDeviceInfo};
 use directsync_core::staging::{cleanup_staging_parts, StagingCleanupReport};
-use directsync_core::sync::SyncEngine;
+use directsync_core::sync::{SyncControl, SyncEngine};
 use directsync_core::wifi::server::{
     start_wifi_server_with_progress, WifiServerConfig, WifiServerStatus, WifiSyncHandle,
 };
@@ -60,6 +61,10 @@ pub struct SyncRequest {
     pub preferred_platform: Option<String>,
     #[serde(default)]
     pub mirror_dest_path: Option<String>,
+    #[serde(default)]
+    pub is_resume: bool,
+    #[serde(default)]
+    pub use_device_subfolder: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,6 +114,8 @@ pub struct AppSettings {
     pub windows_toasts_enabled: bool,
     pub last_verify_at: Option<String>,
     pub device_profiles: std::collections::HashMap<String, DeviceProfile>,
+    #[serde(default)]
+    pub settings_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -133,13 +140,14 @@ impl Default for AppSettings {
             launch_at_login: false,
             auto_sync_on_usb: false,
             auto_start_wifi: false,
-            use_device_subfolder: false,
+            use_device_subfolder: true,
             theme: "light".to_string(),
             mirror_dest_path: String::new(),
             weekly_verify_enabled: false,
             windows_toasts_enabled: true,
             last_verify_at: None,
             device_profiles: std::collections::HashMap::new(),
+            settings_version: 2,
         }
     }
 }
@@ -157,7 +165,7 @@ struct AppState {
     wifi_handle: tokio::sync::Mutex<Option<WifiSyncHandle>>,
     connected_device: tokio::sync::Mutex<Option<RemoteDeviceInfo>>,
     minimize_to_tray: AtomicBool,
-    sync_cancel: Arc<AtomicBool>,
+    sync_control: Arc<SyncControl>,
 }
 
 impl Default for AppState {
@@ -167,7 +175,7 @@ impl Default for AppState {
             wifi_handle: tokio::sync::Mutex::new(None),
             connected_device: tokio::sync::Mutex::new(None),
             minimize_to_tray: AtomicBool::new(initial_settings.minimize_to_tray),
-            sync_cancel: Arc::new(AtomicBool::new(false)),
+            sync_control: Arc::new(SyncControl::new()),
         }
     }
 }
@@ -185,7 +193,13 @@ fn read_persisted_settings() -> AppSettings {
     let Ok(bytes) = std::fs::read(&path) else {
         return AppSettings::default();
     };
-    serde_json::from_slice::<AppSettings>(&bytes).unwrap_or_default()
+    let mut settings = serde_json::from_slice::<AppSettings>(&bytes).unwrap_or_default();
+    if settings.settings_version < 2 {
+        settings.use_device_subfolder = true;
+        settings.settings_version = 2;
+        let _ = write_persisted_settings(&settings);
+    }
+    settings
 }
 
 fn write_persisted_settings(settings: &AppSettings) -> Result<(), String> {
@@ -195,6 +209,61 @@ fn write_persisted_settings(settings: &AppSettings) -> Result<(), String> {
     }
     let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())
+}
+
+fn sanitize_device_folder_name(raw: &str) -> String {
+    let stripped = raw
+        .trim()
+        .strip_suffix(" (Embedded rusbmux)")
+        .or_else(|| raw.trim().strip_suffix(" (USB AFC via usbmuxd)"))
+        .unwrap_or(raw.trim());
+    let mut cleaned: String = stripped
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    cleaned = cleaned.trim().trim_end_matches(['.', ' ']).to_string();
+    if cleaned.is_empty() {
+        "Device".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn resolve_effective_dest_path(
+    base_dest: &Path,
+    device: &RemoteDeviceInfo,
+    use_device_subfolder: bool,
+    settings: &AppSettings,
+) -> PathBuf {
+    if let Some(profile) = settings.device_profiles.get(&device.udid) {
+        if let Some(custom) = profile
+            .custom_dest_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return PathBuf::from(custom);
+        }
+    }
+    if use_device_subfolder {
+        let folder = sanitize_device_folder_name(&device.display_name);
+        let already_suffixed = base_dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.eq_ignore_ascii_case(&folder))
+            .unwrap_or(false);
+        if already_suffixed {
+            return base_dest.to_path_buf();
+        }
+        return base_dest.join(folder);
+    }
+    base_dest.to_path_buf()
 }
 
 fn db_path_for(dest: &Path) -> PathBuf {
@@ -288,11 +357,12 @@ async fn open_media_source(
         }
     }
 
-    // Auto mode: prefer iOS if an Apple USB device or usbmuxd device is present; otherwise try Android MTP, then ADB fallback.
+    // Auto mode: prefer iOS if an iOS USB device is actually attached (via usbmuxd or embedded rusbmux);
+    // otherwise fall through to Android MTP, then ADB fallback.
     #[cfg(feature = "usb")]
     {
         let ios_env = diagnose_usb_environment_async().await;
-        if ios_env.usbmuxd_reachable || ios_env.embedded_usb_devices > 0 {
+        if ios_env.usbmuxd_usb_devices > 0 || ios_env.embedded_usb_devices > 0 {
             let afc = directsync_core::source::afc::live::AfcSource::connect_first()
                 .await
                 .map_err(|e| e.to_string())?;
@@ -387,43 +457,78 @@ async fn pair_usb_device(
     }
 }
 
+#[cfg(feature = "usb")]
+fn ios_backend_method(usb: &UsbEnvironmentStatus) -> &'static str {
+    if usb.usbmuxd_usb_devices > 0 {
+        "usbmuxd"
+    } else {
+        "embedded_rusbmux"
+    }
+}
+
+#[cfg(feature = "usb")]
+fn has_ios_usb_device(usb: &UsbEnvironmentStatus) -> bool {
+    usb.usbmuxd_usb_devices > 0 || usb.embedded_usb_devices > 0
+}
+
+#[cfg(feature = "usb")]
+async fn try_pair_ios_device(
+    app: &AppHandle,
+    state: &AppState,
+    after_pnp_scan: bool,
+) -> Option<UsbSetupResult> {
+    let diag = collect_diagnostics().await;
+    if !has_ios_usb_device(&diag.usb) {
+        return None;
+    }
+    match directsync_core::source::afc::live::pair_first_device().await {
+        Ok(dev) => {
+            record_connected_device(app, state, dev.clone()).await;
+            let updated = collect_diagnostics().await;
+            let method = ios_backend_method(&updated.usb);
+            let message = if after_pnp_scan {
+                let note = if method == "embedded_rusbmux" {
+                    "via embedded rusbmux (zero external Apple software)"
+                } else {
+                    "via system usbmuxd"
+                };
+                format!("Connected & paired '{}' ({}) {note}.", dev.display_name, dev.udid)
+            } else {
+                format!("Connected & paired '{}' ({}).", dev.display_name, dev.udid)
+            };
+            Some(UsbSetupResult {
+                ok: true,
+                method: method.to_string(),
+                message,
+                diagnostics: updated,
+            })
+        }
+        Err(err) => {
+            let refreshed = collect_diagnostics().await;
+            if !has_ios_usb_device(&refreshed.usb) {
+                return None;
+            }
+            let method = ios_backend_method(&refreshed.usb);
+            Some(UsbSetupResult {
+                ok: false,
+                method: method.to_string(),
+                message: format!(
+                    "iPhone USB device detected via {method}, but pairing could not complete (unlock your iPhone and tap 'Trust This Computer'): {err}"
+                ),
+                diagnostics: refreshed,
+            })
+        }
+    }
+}
+
 #[tauri::command]
 async fn setup_usb_driver(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<UsbSetupResult, String> {
-    let initial = collect_diagnostics().await;
-
     #[cfg(feature = "usb")]
-    if initial.usb.usbmuxd_reachable || initial.usb.embedded_usb_devices > 0 {
-        match directsync_core::source::afc::live::pair_first_device().await {
-            Ok(dev) => {
-                record_connected_device(&app, &state, dev.clone()).await;
-                let updated = collect_diagnostics().await;
-                let method = if updated.usb.usbmuxd_reachable {
-                    "usbmuxd"
-                } else {
-                    "embedded_rusbmux"
-                };
-                return Ok(UsbSetupResult {
-                    ok: true,
-                    method: method.to_string(),
-                    message: format!("Connected & paired '{}' ({}).", dev.display_name, dev.udid),
-                    diagnostics: updated,
-                });
-            }
-            Err(err) if initial.usb.usbmuxd_reachable => {
-                return Ok(UsbSetupResult {
-                    ok: false,
-                    method: "usbmuxd".to_string(),
-                    message: format!(
-                        "usbmuxd is reachable, but device pairing could not complete: {err}"
-                    ),
-                    diagnostics: collect_diagnostics().await,
-                });
-            }
-            Err(_) => {}
-        }
+    if let Some(res) = try_pair_ios_device(&app, &state, false).await {
+        return Ok(res);
     }
 
     #[cfg(windows)]
@@ -435,36 +540,16 @@ async fn setup_usb_driver(
             .await;
 
         #[cfg(feature = "usb")]
-        {
-            let refreshed = collect_diagnostics().await;
-            if refreshed.usb.usbmuxd_reachable || refreshed.usb.embedded_usb_devices > 0 {
-                if let Ok(dev) = directsync_core::source::afc::live::pair_first_device().await {
-                    record_connected_device(&app, &state, dev.clone()).await;
-                    let final_diag = collect_diagnostics().await;
-                    let method = if final_diag.usb.usbmuxd_reachable {
-                        "usbmuxd"
-                    } else {
-                        "embedded_rusbmux"
-                    };
-                    return Ok(UsbSetupResult {
-                        ok: true,
-                        method: method.to_string(),
-                        message: format!(
-                            "Connected & paired '{}' ({}) with zero external Apple software.",
-                            dev.display_name, dev.udid
-                        ),
-                        diagnostics: final_diag,
-                    });
-                }
-            }
+        if let Some(res) = try_pair_ios_device(&app, &state, true).await {
+            return Ok(res);
         }
 
         let updated = collect_diagnostics().await;
-        if updated.usb.usbmuxd_reachable || updated.usb.embedded_usb_devices > 0 {
+        if updated.usb.usbmuxd_usb_devices > 0 || updated.usb.embedded_usb_devices > 0 {
             return Ok(UsbSetupResult {
                 ok: true,
                 method: updated.usb.active_backend.clone(),
-                message: "iPhone USB device detected via embedded rusbmux. Unlock your iPhone and tap 'Trust This Computer', then click Scan.".to_string(),
+                message: "iPhone USB device detected. Unlock your iPhone and tap 'Trust This Computer', then click Scan.".to_string(),
                 diagnostics: updated,
             });
         }
@@ -487,6 +572,36 @@ async fn setup_usb_driver(
             }
         }
 
+        #[cfg(feature = "usb")]
+        if updated.android.adb_device_count > 0 {
+            match directsync_core::source::adb::live::AdbSource::connect_first().await {
+                Ok(adb) => {
+                    let info = adb.device_info().clone();
+                    record_connected_device(&app, &state, info.clone()).await;
+                    let final_diag = collect_diagnostics().await;
+                    return Ok(UsbSetupResult {
+                        ok: true,
+                        method: "android_adb".to_string(),
+                        message: format!(
+                            "Connected Android phone '{}' via pure-Rust USB ADB (WinUSB).",
+                            info.display_name
+                        ),
+                        diagnostics: final_diag,
+                    });
+                }
+                Err(err) => {
+                    return Ok(UsbSetupResult {
+                        ok: false,
+                        method: "android_adb_auth".to_string(),
+                        message: format!(
+                            "Android ADB USB interface detected, but connection could not complete (unlock phone and tap 'Allow USB debugging'): {err}"
+                        ),
+                        diagnostics: updated,
+                    });
+                }
+            }
+        }
+
         if updated.android.needs_file_transfer_mode {
             return Ok(UsbSetupResult {
                 ok: false,
@@ -499,15 +614,17 @@ async fn setup_usb_driver(
         Ok(UsbSetupResult {
             ok: false,
             method: "pnp_scan_only".to_string(),
-            message: "Windows PnP scan completed; no ready iPhone or Android MTP storage was detected. For iPhone: unlock & tap Trust. For Android: unlock, swipe down the USB notification, and tap 'File transfer'. Or use Wi-Fi Drop.".to_string(),
+            message: "Windows PnP scan completed; no iPhone or Android MTP/ADB device was detected. For iPhone: plug in with a data cable, unlock, and tap 'Trust This Computer'. For Android: unlock, swipe down the USB notification, and tap 'File transfer'. Or use Wi-Fi Drop.".to_string(),
             diagnostics: updated,
         })
     }
 
     #[cfg(not(windows))]
     {
+        let _ = (&app, &state);
+        let initial = collect_diagnostics().await;
         Ok(UsbSetupResult {
-            ok: !initial.usb.needs_setup,
+            ok: !initial.usb.needs_setup || initial.android.adb_device_count > 0,
             method: "non_windows".to_string(),
             message: initial.usb.guidance.clone(),
             diagnostics: initial,
@@ -597,12 +714,79 @@ fn load_settings() -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<AppSettings, String> {
+fn save_settings(
+    state: State<'_, AppState>,
+    mut settings: AppSettings,
+) -> Result<AppSettings, String> {
+    settings.settings_version = settings.settings_version.max(2);
     write_persisted_settings(&settings)?;
     state
         .minimize_to_tray
         .store(settings.minimize_to_tray, Ordering::Relaxed);
     Ok(settings)
+}
+
+#[tauri::command]
+fn list_device_subfolders(dest_path: String) -> Vec<String> {
+    let root = PathBuf::from(&dest_path);
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let path = e.path();
+            if path.is_dir() && db_path_for(&path).is_file() {
+                e.file_name().to_str().map(|s| s.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    folders.sort_by_key(|a| a.to_ascii_lowercase());
+    folders
+}
+
+async fn clear_connected_device(app: &AppHandle, state: &AppState) {
+    let mut guard = state.connected_device.lock().await;
+    if guard.is_some() {
+        *guard = None;
+        let _ = app.emit("device-info-updated", Option::<RemoteDeviceInfo>::None);
+    }
+}
+
+async fn open_media_source_for_sync(
+    preferred_platform: Option<&str>,
+    android_roots: &[String],
+    is_resume: bool,
+    control: &SyncControl,
+) -> Result<Box<dyn MediaSource>, String> {
+    let max_attempts = if is_resume { 5 } else { 1 };
+    let mut last_err = String::new();
+    for attempt in 0..max_attempts {
+        if control.is_cancelled() {
+            return Err("sync cancelled by user".to_string());
+        }
+        if control.is_paused() {
+            return Err("sync paused by user".to_string());
+        }
+        match open_media_source(preferred_platform, android_roots).await {
+            Ok(source) => return Ok(source),
+            Err(err) => {
+                let lower = err.to_ascii_lowercase();
+                let is_needs_unlock = lower.contains("trust")
+                    || lower.contains("unlock")
+                    || lower.contains("file transfer")
+                    || lower.contains("usb debugging");
+                last_err = err;
+                if is_needs_unlock || attempt + 1 >= max_attempts {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            }
+        }
+    }
+    Err(last_err)
 }
 
 #[tauri::command]
@@ -616,17 +800,25 @@ async fn scan_library(
     android_roots: Option<Vec<String>>,
     extract_motion_photos: Option<bool>,
     preferred_platform: Option<String>,
+    use_device_subfolder: Option<bool>,
 ) -> Result<ScanReport, String> {
-    state.sync_cancel.store(false, Ordering::Relaxed);
-    let dest = PathBuf::from(&dest_path);
+    state.sync_control.reset();
+    let settings = read_persisted_settings();
+    let resolved_roots = android_roots.unwrap_or_else(default_android_roots);
+    let source = open_media_source(preferred_platform.as_deref(), &resolved_roots).await?;
+    record_connected_device(&app, &state, source.device_info().clone()).await;
+    let subfolder_enabled = use_device_subfolder.unwrap_or(settings.use_device_subfolder);
+    let dest = resolve_effective_dest_path(
+        Path::new(&dest_path),
+        source.device_info(),
+        subfolder_enabled,
+        &settings,
+    );
     std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
     let db = Database::open(&db_path_for(&dest)).map_err(|e| e.to_string())?;
     let root = db
         .ensure_backup_root("default", &dest, "YYYY/MM - Month/DD")
         .map_err(|e| e.to_string())?;
-    let resolved_roots = android_roots.unwrap_or_else(default_android_roots);
-    let source = open_media_source(preferred_platform.as_deref(), &resolved_roots).await?;
-    record_connected_device(&app, &state, source.device_info().clone()).await;
     let engine = SyncEngine::new(&db);
     let options = SyncOptions {
         exclude_screenshots: exclude_screenshots.unwrap_or(false),
@@ -641,7 +833,7 @@ async fn scan_library(
             source.as_ref(),
             &root,
             &options,
-            Some(state.sync_cancel.as_ref()),
+            Some(&state.sync_control.stop),
             |ev| {
                 let _ = app.emit("scan-progress", &ev);
             },
@@ -651,8 +843,14 @@ async fn scan_library(
 }
 
 #[tauri::command]
+fn pause_sync(state: State<'_, AppState>) -> bool {
+    state.sync_control.request_pause();
+    true
+}
+
+#[tauri::command]
 fn cancel_sync(state: State<'_, AppState>) -> bool {
-    state.sync_cancel.store(true, Ordering::Relaxed);
+    state.sync_control.request_cancel();
     true
 }
 
@@ -662,21 +860,49 @@ async fn start_sync(
     state: State<'_, AppState>,
     request: SyncRequest,
 ) -> Result<SyncReport, String> {
-    state.sync_cancel.store(false, Ordering::Relaxed);
-    let dest = PathBuf::from(&request.dest_path);
-    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-    let db = Database::open(&db_path_for(&dest)).map_err(|e| e.to_string())?;
+    state.sync_control.reset();
+    let settings = read_persisted_settings();
     let pattern = FolderPattern::from_str_lossy(&request.folder_pattern);
     let transcode_mode = parse_transcode_mode(&request.transcode_mode);
+    let source = match open_media_source_for_sync(
+        request.preferred_platform.as_deref(),
+        &request.android_roots,
+        request.is_resume,
+        state.sync_control.as_ref(),
+    )
+    .await
+    {
+        Ok(src) => src,
+        Err(_) if state.sync_control.is_paused() && !state.sync_control.is_cancelled() => {
+            return Ok(SyncReport {
+                session_id: String::new(),
+                device_udid: String::new(),
+                status: SessionStatus::Paused,
+                files_transferred: 0,
+                files_skipped_fast_path: 0,
+                files_deduped_by_hash: 0,
+                files_failed: 0,
+                bytes_transferred: 0,
+                bytes_resumed: 0,
+            });
+        }
+        Err(err) => return Err(err),
+    };
+    record_connected_device(&app, &state, source.device_info().clone()).await;
+    let subfolder_enabled = request
+        .use_device_subfolder
+        .unwrap_or(settings.use_device_subfolder);
+    let dest = resolve_effective_dest_path(
+        Path::new(&request.dest_path),
+        source.device_info(),
+        subfolder_enabled,
+        &settings,
+    );
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    let db = Database::open(&db_path_for(&dest)).map_err(|e| e.to_string())?;
     let root = db
         .ensure_backup_root("default", &dest, pattern.as_str())
         .map_err(|e| e.to_string())?;
-    let source = open_media_source(
-        request.preferred_platform.as_deref(),
-        &request.android_roots,
-    )
-    .await?;
-    record_connected_device(&app, &state, source.device_info().clone()).await;
     let mirror_path = request
         .mirror_dest_path
         .as_deref()
@@ -686,6 +912,7 @@ async fn start_sync(
     let engine = SyncEngine::new(&db);
     let options = SyncOptions {
         folder_pattern: pattern,
+        resume_threshold_bytes: 512 * 1024,
         dry_run: request.dry_run,
         transcode_mode,
         exclude_screenshots: request.exclude_screenshots,
@@ -698,17 +925,28 @@ async fn start_sync(
     };
 
     let result = engine
-        .sync_cancellable(
+        .sync_with_control(
             source.as_ref(),
             &root,
             &options,
-            Some(state.sync_cancel.as_ref()),
+            Some(state.sync_control.as_ref()),
             |ev| {
                 let _ = app.emit("sync-progress", &ev);
             },
         )
         .await;
     match &result {
+        Ok(report) if report.status == SessionStatus::Paused => {
+            send_desktop_notification(
+                &app,
+                "DirectSync Backup Paused",
+                &format!(
+                    "{}: paused after {} transferred. Safe to unplug or resume anytime.",
+                    source.device_info().display_name,
+                    report.files_transferred,
+                ),
+            );
+        }
         Ok(report) => {
             send_desktop_notification(
                 &app,
@@ -722,7 +960,8 @@ async fn start_sync(
             );
         }
         Err(err) => {
-            if !err.to_string().to_ascii_lowercase().contains("cancelled") {
+            let msg = err.to_string().to_ascii_lowercase();
+            if !msg.contains("cancelled") && !msg.contains("paused") {
                 send_desktop_notification(&app, "DirectSync Backup Interrupted", &err.to_string());
             }
         }
@@ -1379,11 +1618,12 @@ fn spawn_scheduled_audit_watcher(app: AppHandle) {
 
 fn spawn_usb_hotplug_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut last_key: Option<(bool, usize, usize, String, usize, usize, usize, bool)> = None;
+        let mut last_key: Option<(bool, usize, usize, usize, String, usize, usize, usize, bool)> = None;
         loop {
             let diag = collect_diagnostics().await;
             let key = (
                 diag.usb.usbmuxd_reachable,
+                diag.usb.usbmuxd_usb_devices,
                 diag.usb.embedded_usb_devices,
                 diag.usb.pair_record_count,
                 diag.usb.active_backend.clone(),
@@ -1393,6 +1633,14 @@ fn spawn_usb_hotplug_watcher(app: AppHandle) {
                 diag.android.needs_file_transfer_mode,
             );
             if last_key.as_ref() != Some(&key) {
+                let any_ready = diag.usb.usbmuxd_usb_devices > 0
+                    || diag.usb.embedded_usb_devices > 0
+                    || diag.android.ready_device_count > 0
+                    || diag.android.adb_device_count > 0;
+                if !any_ready {
+                    let st = app.state::<AppState>();
+                    clear_connected_device(&app, &st).await;
+                }
                 if last_key.is_some() {
                     let _ = app.emit("usb-device-changed", &diag);
                 }
@@ -1414,7 +1662,7 @@ fn show_main_window(app: &AppHandle) {
 fn graceful_shutdown(app: &AppHandle) {
     let app_handle = app.clone();
     let state = app.state::<AppState>();
-    state.sync_cancel.store(true, Ordering::Relaxed);
+    state.sync_control.request_cancel();
     tauri::async_runtime::spawn(async move {
         let st = app_handle.state::<AppState>();
         let mut guard = st.wifi_handle.lock().await;
@@ -1526,10 +1774,12 @@ pub fn run() {
             install_ffmpeg_sidecar,
             load_settings,
             save_settings,
+            list_device_subfolders,
             get_destination_free_space,
             open_backup_folder,
             scan_library,
             start_sync,
+            pause_sync,
             cancel_sync,
             verify_backup,
             verify_backup_detailed,
@@ -1552,4 +1802,34 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running DirectSync desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use directsync_core::models::{DevicePlatform, TransportMode};
+
+    #[test]
+    fn resolves_device_subfolder_automatically_without_double_nesting() {
+        let settings = AppSettings::default();
+        let dev = RemoteDeviceInfo {
+            udid: "udid-1".into(),
+            display_name: "Ashish's iPhone: Pro (Embedded rusbmux)".into(),
+            transport_mode: TransportMode::Usb,
+            platform: DevicePlatform::Ios,
+            product_type: None,
+            product_version: None,
+        };
+        let base = PathBuf::from(r"D:\DirectSyncBackup");
+        let resolved = resolve_effective_dest_path(&base, &dev, true, &settings);
+        assert_eq!(resolved, PathBuf::from(r"D:\DirectSyncBackup\Ashish's iPhone_ Pro"));
+
+        // Passing the already-resolved subfolder must not double-nest it.
+        let already = resolve_effective_dest_path(&resolved, &dev, true, &settings);
+        assert_eq!(already, PathBuf::from(r"D:\DirectSyncBackup\Ashish's iPhone_ Pro"));
+
+        // When disabled, returns base root directly.
+        let disabled = resolve_effective_dest_path(&base, &dev, false, &settings);
+        assert_eq!(disabled, base);
+    }
 }

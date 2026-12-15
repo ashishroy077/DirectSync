@@ -21,6 +21,51 @@ use std::time::Instant;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+/// Cooperative cancellation and pause flags shared between UI/CLI callers and `SyncEngine`.
+#[derive(Debug, Default)]
+pub struct SyncControl {
+    pub stop: AtomicBool,
+    pub cancel: AtomicBool,
+    pub pause: AtomicBool,
+}
+
+impl SyncControl {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Resets all stop/cancel/pause flags before starting or resuming a run.
+    pub fn reset(&self) {
+        self.stop.store(false, Ordering::Relaxed);
+        self.cancel.store(false, Ordering::Relaxed);
+        self.pause.store(false, Ordering::Relaxed);
+    }
+
+    /// Requests an immediate abort (`SessionStatus::Aborted`, `CoreError::Cancelled`).
+    pub fn request_cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Requests a clean pause checkpoint (`SessionStatus::Paused`), keeping `.part` state intact.
+    pub fn request_pause(&self) {
+        self.pause.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause.load(Ordering::Relaxed)
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
+
 /// Coordinates scanning, incremental diffing, staging, atomic commit, and integrity verification.
 pub struct SyncEngine<'db> {
     db: &'db Database,
@@ -150,6 +195,50 @@ impl<'db> SyncEngine<'db> {
         root: &BackupRoot,
         options: &SyncOptions,
         cancel_flag: Option<&AtomicBool>,
+        on_progress: F,
+    ) -> CoreResult<SyncReport>
+    where
+        F: FnMut(SyncProgressEvent) + Send,
+    {
+        self.sync_internal(source, root, options, cancel_flag, None, cancel_flag, on_progress)
+            .await
+    }
+
+    /// Executes an incremental, crash-resumable, pausable and cancellable sync using a
+    /// shared `SyncControl`. When paused, flushes any active `.part` file to disk, records
+    /// `SessionStatus::Paused`, and returns `Ok(SyncReport { status: SessionStatus::Paused, .. })`.
+    pub async fn sync_with_control<F>(
+        &self,
+        source: &dyn MediaSource,
+        root: &BackupRoot,
+        options: &SyncOptions,
+        control: Option<&SyncControl>,
+        on_progress: F,
+    ) -> CoreResult<SyncReport>
+    where
+        F: FnMut(SyncProgressEvent) + Send,
+    {
+        self.sync_internal(
+            source,
+            root,
+            options,
+            control.map(|c| &c.cancel),
+            control.map(|c| &c.pause),
+            control.map(|c| &c.stop),
+            on_progress,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn sync_internal<F>(
+        &self,
+        source: &dyn MediaSource,
+        root: &BackupRoot,
+        options: &SyncOptions,
+        cancel_flag: Option<&AtomicBool>,
+        pause_flag: Option<&AtomicBool>,
+        stop_flag: Option<&AtomicBool>,
         mut on_progress: F,
     ) -> CoreResult<SyncReport>
     where
@@ -158,14 +247,57 @@ impl<'db> SyncEngine<'db> {
         if is_cancelled(cancel_flag) {
             return Err(CoreError::Cancelled);
         }
+        let udid = source.device_info().udid.clone();
+        if is_paused(pause_flag) {
+            return Ok(SyncReport {
+                session_id: Uuid::new_v4().to_string(),
+                device_udid: udid,
+                status: SessionStatus::Paused,
+                files_transferred: 0,
+                files_skipped_fast_path: 0,
+                files_deduped_by_hash: 0,
+                files_failed: 0,
+                bytes_transferred: 0,
+                bytes_resumed: 0,
+            });
+        }
         let _sleep_guard = SleepGuard::acquire();
-        let scan = self
-            .scan_with_progress(source, root, options, cancel_flag, |_| {})
-            .await?;
+        let scan = match self
+            .scan_with_progress(source, root, options, stop_flag, |_| {})
+            .await
+        {
+            Ok(report) => report,
+            Err(CoreError::Cancelled) if is_paused(pause_flag) && !is_cancelled(cancel_flag) => {
+                return Ok(SyncReport {
+                    session_id: Uuid::new_v4().to_string(),
+                    device_udid: udid,
+                    status: SessionStatus::Paused,
+                    files_transferred: 0,
+                    files_skipped_fast_path: 0,
+                    files_deduped_by_hash: 0,
+                    files_failed: 0,
+                    bytes_transferred: 0,
+                    bytes_resumed: 0,
+                });
+            }
+            Err(err) => return Err(err),
+        };
         if is_cancelled(cancel_flag) {
             return Err(CoreError::Cancelled);
         }
-        let udid = source.device_info().udid.clone();
+        if is_paused(pause_flag) {
+            return Ok(SyncReport {
+                session_id: Uuid::new_v4().to_string(),
+                device_udid: udid,
+                status: SessionStatus::Paused,
+                files_transferred: 0,
+                files_skipped_fast_path: scan.skipped_files,
+                files_deduped_by_hash: 0,
+                files_failed: 0,
+                bytes_transferred: 0,
+                bytes_resumed: 0,
+            });
+        }
         let session_id = Uuid::new_v4().to_string();
 
         if options.dry_run {
@@ -218,6 +350,27 @@ impl<'db> SyncEngine<'db> {
                     SessionStatus::Aborted,
                 )?;
                 return Err(CoreError::Cancelled);
+            }
+            if is_paused(pause_flag) {
+                self.db.finish_session(
+                    &session_id,
+                    files_transferred,
+                    files_skipped_fast_path + files_deduped_by_hash,
+                    files_failed,
+                    bytes_transferred,
+                    SessionStatus::Paused,
+                )?;
+                return Ok(SyncReport {
+                    session_id,
+                    device_udid: udid,
+                    status: SessionStatus::Paused,
+                    files_transferred,
+                    files_skipped_fast_path,
+                    files_deduped_by_hash,
+                    files_failed,
+                    bytes_transferred,
+                    bytes_resumed,
+                });
             }
 
             let mut resolved_entry = entry.clone();
@@ -275,6 +428,9 @@ impl<'db> SyncEngine<'db> {
                         if is_cancelled(cancel_flag) {
                             return Err(CoreError::Cancelled);
                         }
+                        if is_paused(pause_flag) {
+                            return Err(CoreError::Paused);
+                        }
                         Ok(())
                     },
                 )
@@ -283,6 +439,28 @@ impl<'db> SyncEngine<'db> {
             drop(part_file);
 
             if let Err(err) = stream_res {
+                if matches!(err, CoreError::Paused) {
+                    info!(remote_path = %entry.remote_path, "Asset transfer paused; preserving staged .part state");
+                    self.db.finish_session(
+                        &session_id,
+                        files_transferred,
+                        files_skipped_fast_path + files_deduped_by_hash,
+                        files_failed,
+                        bytes_transferred,
+                        SessionStatus::Paused,
+                    )?;
+                    return Ok(SyncReport {
+                        session_id,
+                        device_udid: udid,
+                        status: SessionStatus::Paused,
+                        files_transferred,
+                        files_skipped_fast_path,
+                        files_deduped_by_hash,
+                        files_failed,
+                        bytes_transferred,
+                        bytes_resumed,
+                    });
+                }
                 let is_disconnect = matches!(
                     err,
                     CoreError::SimulatedDisconnect(_)
@@ -1102,10 +1280,113 @@ mod tests {
         assert_eq!(safe.verified_files, 1);
         assert_eq!(safe.earliest_captured_date.as_deref(), Some("2025-03-09"));
     }
+
+    #[tokio::test]
+    async fn sync_pauses_cleanly_and_resumes_after_device_reconnect() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(&dir.path().join("directsync.db")).unwrap();
+        let root = db
+            .ensure_backup_root("primary", dir.path(), "YYYY/MM - Month/DD")
+            .unwrap();
+
+        let dt = FixedOffset::east_opt(0)
+            .unwrap()
+            .with_ymd_and_hms(2025, 7, 20, 14, 0, 0)
+            .unwrap();
+        let photo1 = b"photo-one-bytes".to_vec();
+        let big_video: Vec<u8> = (0..128).map(|i| (i * 3) as u8).collect();
+
+        let mut source_before_unplug = MockDeviceSource::new("udid-pause", "Pause Test Phone");
+        source_before_unplug.add_file(
+            "/DCIM/100APPLE/IMG_0001.HEIC",
+            photo1.clone(),
+            Some(dt),
+            None,
+            AssetType::Photo,
+        );
+        source_before_unplug.add_file(
+            "/DCIM/100APPLE/IMG_0002.MOV",
+            big_video.clone(),
+            Some(dt),
+            None,
+            AssetType::Video,
+        );
+
+        let engine = SyncEngine::new(&db);
+        let opts = SyncOptions {
+            stream_chunk_size: 32,
+            resume_threshold_bytes: 64,
+            ..Default::default()
+        };
+        let control = SyncControl::new();
+        let paused_report = engine
+            .sync_with_control(&source_before_unplug, &root, &opts, Some(&control), |ev| {
+                // Pause mid-way through the second file (IMG_0002.MOV).
+                if ev.current_file == "/DCIM/100APPLE/IMG_0002.MOV" {
+                    control.request_pause();
+                }
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(paused_report.status, SessionStatus::Paused);
+        assert_eq!(paused_report.files_transferred, 1);
+        assert_eq!(paused_report.files_failed, 0);
+
+        let part_path = staging_part_path(
+            &ensure_staging_dir(dir.path()).unwrap(),
+            "udid-pause",
+            "/DCIM/100APPLE/IMG_0002.MOV",
+        );
+        assert_eq!(std::fs::metadata(&part_path).unwrap().len(), 32);
+
+        // Simulate unplugging the phone (drop old MediaSource) and reconnecting a brand-new source.
+        drop(source_before_unplug);
+        let mut reconnected_source = MockDeviceSource::new("udid-pause", "Pause Test Phone");
+        reconnected_source.add_file(
+            "/DCIM/100APPLE/IMG_0001.HEIC",
+            photo1,
+            Some(dt),
+            None,
+            AssetType::Photo,
+        );
+        reconnected_source.add_file(
+            "/DCIM/100APPLE/IMG_0002.MOV",
+            big_video.clone(),
+            Some(dt),
+            None,
+            AssetType::Video,
+        );
+
+        control.reset();
+        let resumed = engine
+            .sync_with_control(&reconnected_source, &root, &opts, Some(&control), |_| {})
+            .await
+            .unwrap();
+
+        assert_eq!(resumed.status, SessionStatus::Completed);
+        assert_eq!(resumed.files_skipped_fast_path, 1);
+        assert_eq!(resumed.files_transferred, 1);
+        assert_eq!(resumed.bytes_resumed, 32);
+        assert_eq!(resumed.bytes_transferred, 96);
+        assert!(!part_path.exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("2025/07 - July/20/IMG_0002.MOV")).unwrap(),
+            big_video
+        );
+
+        let verify = engine.verify_backup(&root).unwrap();
+        assert_eq!(verify.total_checked, 2);
+        assert_eq!(verify.valid_files, 2);
+    }
 }
 
 fn is_cancelled(cancel_flag: Option<&AtomicBool>) -> bool {
     cancel_flag.map_or(false, |flag| flag.load(Ordering::Relaxed))
+}
+
+fn is_paused(pause_flag: Option<&AtomicBool>) -> bool {
+    pause_flag.map_or(false, |flag| flag.load(Ordering::Relaxed))
 }
 
 fn is_screenshot(entry: &RemoteMediaEntry) -> bool {

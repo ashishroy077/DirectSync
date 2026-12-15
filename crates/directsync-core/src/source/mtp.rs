@@ -903,10 +903,43 @@ pub mod live {
         })?;
 
         if offset > 0 {
-            if let Err(err) = unsafe { stream.Seek(offset as i64, STREAM_SEEK_SET, None) } {
-                return Err(CoreError::Device(format!(
-                    "WPD stream Seek({offset}) failed for '{remote_path}': {err}"
-                )));
+            if let Err(seek_err) = unsafe { stream.Seek(offset as i64, STREAM_SEEK_SET, None) } {
+                tracing::warn!(
+                    remote_path = %remote_path,
+                    offset,
+                    error = %seek_err,
+                    "WPD stream Seek unsupported; skipping prefix bytes via sequential Read"
+                );
+                let mut remaining_skip = offset;
+                let mut skip_buf = vec![0u8; 256 * 1024];
+                while remaining_skip > 0 {
+                    let to_read = (remaining_skip as usize).min(skip_buf.len()) as u32;
+                    let mut bytes_read: u32 = 0;
+                    let hr = unsafe {
+                        stream.Read(
+                            skip_buf.as_mut_ptr() as *mut core::ffi::c_void,
+                            to_read,
+                            Some(&mut bytes_read),
+                        )
+                    };
+                    if hr.is_err() {
+                        *cached_device = None;
+                        return Err(CoreError::Device(format!(
+                            "MTP stream interrupted while skipping to offset {offset} for '{remote_path}': {hr:?}"
+                        )));
+                    }
+                    if bytes_read == 0 {
+                        break;
+                    }
+                    remaining_skip = remaining_skip.saturating_sub(bytes_read as u64);
+                }
+                if remaining_skip > 0 {
+                    return Err(CoreError::TransferSizeMismatch {
+                        remote_path: remote_path.to_string(),
+                        expected_bytes: expected_size,
+                        actual_bytes: offset - remaining_skip,
+                    });
+                }
             }
         }
 

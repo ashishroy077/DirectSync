@@ -26,8 +26,11 @@ export function DiagnosticsPanel({
 }: DiagnosticsPanelProps) {
   const usb = diagnostics?.usb;
   const android = diagnostics?.android;
-  const embeddedReady = Boolean(usb?.embedded_rusbmux_enabled && (usb?.embedded_usb_devices ?? 0) > 0);
-  const usbReady = Boolean(usb?.usbmuxd_reachable || embeddedReady);
+  const usbmuxdCount = usb?.usbmuxd_usb_devices ?? 0;
+  const embeddedCount = usb?.embedded_usb_devices ?? 0;
+  const iosDeviceCount = Math.max(usbmuxdCount, embeddedCount);
+  const embeddedReady = Boolean(usb?.embedded_rusbmux_enabled && embeddedCount > 0);
+  const usbReady = Boolean(usbmuxdCount > 0 || embeddedReady);
   const adbCount = android?.adb_device_count ?? 0;
   const androidReady = Boolean((android?.ready_device_count ?? 0) > 0 || adbCount > 0);
   const androidChargingOnly = Boolean(android?.needs_file_transfer_mode && adbCount === 0);
@@ -38,6 +41,8 @@ export function DiagnosticsPanel({
       ? "System usbmuxd"
       : usb?.active_backend === "embedded_rusbmux"
       ? "Embedded rusbmux"
+      : usb?.active_backend === "usbmuxd_idle"
+      ? "usbmuxd (Waiting)"
       : usb?.active_backend === "embedded_rusbmux_idle"
       ? "rusbmux (Waiting)"
       : "Standby";
@@ -108,7 +113,7 @@ export function DiagnosticsPanel({
         <div className="flex items-center justify-between">
           <span className="text-[#57534E]">USB Devices (iOS / MTP / ADB)</span>
           <span className="font-mono font-semibold text-[#18181B]">
-            {usb?.embedded_usb_devices ?? 0} / {android?.mtp_device_count ?? 0} / {adbCount}
+            {iosDeviceCount} / {android?.mtp_device_count ?? 0} / {adbCount}
           </span>
         </div>
 

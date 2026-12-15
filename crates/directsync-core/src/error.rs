@@ -36,6 +36,9 @@ pub enum CoreError {
     #[error("sync cancelled by user")]
     Cancelled,
 
+    #[error("sync paused by user")]
+    Paused,
+
     #[error("invalid configuration: {0}")]
     Config(String),
 }

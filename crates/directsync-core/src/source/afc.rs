@@ -10,6 +10,8 @@ use std::time::Duration;
 pub struct UsbEnvironmentStatus {
     pub usbmuxd_reachable: bool,
     pub usbmuxd_endpoint: String,
+    #[serde(default)]
+    pub usbmuxd_usb_devices: usize,
     pub embedded_rusbmux_enabled: bool,
     pub embedded_usb_devices: usize,
     pub active_backend: String,
@@ -23,12 +25,30 @@ pub struct UsbEnvironmentStatus {
 
 /// Checks host `usbmuxd` and local pairing directories synchronously.
 /// Prefer `diagnose_usb_environment_async()` when inside an async runtime so
-/// embedded `rusbmux` (`nusb`) devices are also enumerated.
+/// embedded `rusbmux` (`nusb`) devices and `usbmuxd` USB devices are also enumerated.
 pub fn diagnose_usb_environment() -> UsbEnvironmentStatus {
-    build_status(0)
+    build_status_with_counts(0, 0)
 }
 
-/// Checks both host `usbmuxd` and embedded `rusbmux` (`nusb`) USB device visibility.
+#[cfg(feature = "usb")]
+async fn count_usbmuxd_usb_devices() -> usize {
+    use idevice::usbmuxd::{Connection, UsbmuxdConnection};
+    let probe = tokio::time::timeout(Duration::from_millis(800), async {
+        let mut mux = UsbmuxdConnection::default().await.ok()?;
+        let devices = mux.get_devices().await.ok()?;
+        Some(
+            devices
+                .into_iter()
+                .filter(|d| matches!(d.connection_type, Connection::Usb))
+                .count(),
+        )
+    })
+    .await;
+    probe.ok().flatten().unwrap_or(0)
+}
+
+/// Checks both host `usbmuxd` (reachability + attached USB devices) and embedded
+/// `rusbmux` (`nusb`) USB device visibility.
 pub async fn diagnose_usb_environment_async() -> UsbEnvironmentStatus {
     #[cfg(feature = "usb")]
     let embedded_count = {
@@ -38,7 +58,15 @@ pub async fn diagnose_usb_environment_async() -> UsbEnvironmentStatus {
     #[cfg(not(feature = "usb"))]
     let embedded_count = 0usize;
 
-    build_status(embedded_count)
+    let initial = build_status_with_counts(embedded_count, 0);
+
+    #[cfg(feature = "usb")]
+    if initial.usbmuxd_reachable {
+        let usbmuxd_count = count_usbmuxd_usb_devices().await;
+        return build_status_with_counts(embedded_count, usbmuxd_count);
+    }
+
+    initial
 }
 
 fn directsync_lockdown_dir() -> PathBuf {
@@ -81,7 +109,10 @@ fn count_plist_records(dir: &PathBuf) -> usize {
         .unwrap_or(0)
 }
 
-fn build_status(embedded_usb_devices: usize) -> UsbEnvironmentStatus {
+fn build_status_with_counts(
+    embedded_usb_devices: usize,
+    usbmuxd_usb_devices: usize,
+) -> UsbEnvironmentStatus {
     #[cfg(windows)]
     let (endpoint, lockdown_dir) = (
         "127.0.0.1:27015".to_string(),
@@ -111,30 +142,38 @@ fn build_status(embedded_usb_devices: usize) -> UsbEnvironmentStatus {
     let usb_feature_compiled = cfg!(feature = "usb");
     let embedded_rusbmux_enabled = cfg!(feature = "usb");
 
-    let active_backend = if usbmuxd_reachable {
+    let active_backend = if usbmuxd_usb_devices > 0 {
         "usbmuxd".to_string()
     } else if embedded_rusbmux_enabled && embedded_usb_devices > 0 {
         "embedded_rusbmux".to_string()
+    } else if usbmuxd_reachable {
+        "usbmuxd_idle".to_string()
     } else if embedded_rusbmux_enabled {
         "embedded_rusbmux_idle".to_string()
     } else {
         "setup_required".to_string()
     };
 
-    let needs_setup = !usbmuxd_reachable && embedded_usb_devices == 0;
+    let needs_setup = !usb_feature_compiled || (usbmuxd_usb_devices == 0 && embedded_usb_devices == 0);
 
     let guidance = if !usb_feature_compiled {
         "Rebuild with `--features usb` to enable live usbmuxd and embedded rusbmux USB transfers."
             .to_string()
-    } else if usbmuxd_reachable && pair_record_count == 0 {
-        "usbmuxd is active, but no paired iOS device was found. Unlock your iPhone and tap 'Trust This Computer'."
-            .to_string()
-    } else if usbmuxd_reachable {
-        "USB ready via system usbmuxd (127.0.0.1:27015).".to_string()
+    } else if usbmuxd_usb_devices > 0 && pair_record_count == 0 {
+        format!(
+            "Detected {usbmuxd_usb_devices} iOS USB device(s) via usbmuxd, but no pairing record was found. Unlock your iPhone and tap 'Trust This Computer'."
+        )
+    } else if usbmuxd_usb_devices > 0 {
+        format!(
+            "Detected {usbmuxd_usb_devices} iPhone USB device(s) ready via system usbmuxd (127.0.0.1:27015)."
+        )
     } else if embedded_usb_devices > 0 {
         format!(
             "Detected {embedded_usb_devices} Apple USB device(s) directly via embedded rusbmux (no iTunes/Apple Devices needed). Click Scan or Pair iPhone."
         )
+    } else if usbmuxd_reachable {
+        "System usbmuxd (127.0.0.1:27015) is running, but no iPhone is currently attached. Plug in an unlocked iPhone with a data cable and tap 'Trust This Computer', or connect an Android phone in File Transfer (MTP) mode."
+            .to_string()
     } else {
         "No active usbmuxd service or Apple USB device detected. DirectSync uses embedded rusbmux (no Apple Devices app needed): plug in an unlocked iPhone with a data cable and click 1-Click Setup, or use Wi-Fi Drop."
             .to_string()
@@ -143,6 +182,7 @@ fn build_status(embedded_usb_devices: usize) -> UsbEnvironmentStatus {
     UsbEnvironmentStatus {
         usbmuxd_reachable,
         usbmuxd_endpoint: endpoint,
+        usbmuxd_usb_devices,
         embedded_rusbmux_enabled,
         embedded_usb_devices,
         active_backend,
@@ -300,51 +340,84 @@ pub mod live {
         Ok((info, provider))
     }
 
+    async fn first_usbmuxd_provider() -> CoreResult<Option<(String, UsbmuxdProvider)>> {
+        let mut mux = UsbmuxdConnection::default()
+            .await
+            .map_err(|e| CoreError::UsbmuxdUnavailable(e.to_string()))?;
+        let devices = mux
+            .get_devices()
+            .await
+            .map_err(|e| CoreError::Device(e.to_string()))?;
+        Ok(devices
+            .into_iter()
+            .find(|d| matches!(d.connection_type, Connection::Usb))
+            .map(|dev| {
+                let udid = dev.udid.clone();
+                let provider = dev.to_provider(UsbmuxdAddr::default(), "DirectSync");
+                (udid, provider)
+            }))
+    }
+
+    async fn read_usbmuxd_device_info(
+        provider: &UsbmuxdProvider,
+        udid: String,
+        default_name: String,
+        require_lockdown: bool,
+    ) -> CoreResult<RemoteDeviceInfo> {
+        let mut lockdown = match LockdownClient::connect(provider).await {
+            Ok(client) => client,
+            Err(err) => {
+                if require_lockdown {
+                    return Err(CoreError::DeviceLockedOrUntrusted(err.to_string()));
+                }
+                return Ok(RemoteDeviceInfo {
+                    udid,
+                    display_name: default_name,
+                    transport_mode: TransportMode::Usb,
+                    platform: DevicePlatform::Ios,
+                    product_type: None,
+                    product_version: None,
+                });
+            }
+        };
+        let display_name = lockdown
+            .get_value(Some("DeviceName"), None)
+            .await
+            .ok()
+            .and_then(|v| v.into_string())
+            .unwrap_or(default_name);
+        let product_type = lockdown
+            .get_value(Some("ProductType"), None)
+            .await
+            .ok()
+            .and_then(|v| v.into_string());
+        let product_version = lockdown
+            .get_value(Some("ProductVersion"), None)
+            .await
+            .ok()
+            .and_then(|v| v.into_string());
+        Ok(RemoteDeviceInfo {
+            udid,
+            display_name,
+            transport_mode: TransportMode::Usb,
+            platform: DevicePlatform::Ios,
+            product_type,
+            product_version,
+        })
+    }
+
     /// Triggers USB discovery + iPhone "Trust This Computer" pairing via whichever
-    /// backend is active (`usbmuxd` if running, otherwise embedded `rusbmux`).
+    /// backend sees a device (`usbmuxd` if attached there, otherwise embedded `rusbmux`).
     pub async fn pair_first_device() -> CoreResult<RemoteDeviceInfo> {
         let env = diagnose_usb_environment_async().await;
         if env.usbmuxd_reachable {
-            let mut mux = UsbmuxdConnection::default()
-                .await
-                .map_err(|e| CoreError::UsbmuxdUnavailable(e.to_string()))?;
-            let devices = mux
-                .get_devices()
-                .await
-                .map_err(|e| CoreError::Device(e.to_string()))?;
-            let dev = devices
-                .into_iter()
-                .find(|d| matches!(d.connection_type, Connection::Usb))
-                .ok_or_else(|| CoreError::Device("No USB iOS device connected".into()))?;
-            let udid = dev.udid.clone();
-            let provider = dev.to_provider(UsbmuxdAddr::default(), "DirectSync");
-            let mut lockdown = LockdownClient::connect(&provider)
-                .await
-                .map_err(|e| CoreError::DeviceLockedOrUntrusted(e.to_string()))?;
-            let name = lockdown
-                .get_value(Some("DeviceName"), None)
-                .await
-                .ok()
-                .and_then(|v| v.into_string())
-                .unwrap_or_else(|| format!("iPhone ({})", &udid[..udid.len().min(8)]));
-            let product_type = lockdown
-                .get_value(Some("ProductType"), None)
-                .await
-                .ok()
-                .and_then(|v| v.into_string());
-            let product_version = lockdown
-                .get_value(Some("ProductVersion"), None)
-                .await
-                .ok()
-                .and_then(|v| v.into_string());
-            return Ok(RemoteDeviceInfo {
-                udid,
-                display_name: name,
-                transport_mode: TransportMode::Usb,
-                platform: DevicePlatform::Ios,
-                product_type,
-                product_version,
-            });
+            if let Ok(Some((udid, provider))) = first_usbmuxd_provider().await {
+                let fallback_name = format!("iPhone ({})", &udid[..udid.len().min(8)]);
+                return read_usbmuxd_device_info(&provider, udid, fallback_name, true).await;
+            }
+            if env.embedded_usb_devices == 0 {
+                return Err(CoreError::Device("No USB iOS device connected".into()));
+            }
         }
 
         let (info, _provider) = connect_embedded_provider().await?;
@@ -355,26 +428,25 @@ pub mod live {
     pub async fn list_usb_devices() -> CoreResult<Vec<RemoteDeviceInfo>> {
         let env = diagnose_usb_environment_async().await;
         if env.usbmuxd_reachable {
-            let mut mux = UsbmuxdConnection::default()
-                .await
-                .map_err(|e| CoreError::UsbmuxdUnavailable(e.to_string()))?;
-            let devices = mux
-                .get_devices()
-                .await
-                .map_err(|e| CoreError::Device(e.to_string()))?;
-
-            return Ok(devices
-                .into_iter()
-                .filter(|d| matches!(d.connection_type, Connection::Usb))
-                .map(|d| RemoteDeviceInfo {
-                    udid: d.udid.clone(),
-                    display_name: format!("iOS Device ({})", d.udid),
-                    transport_mode: TransportMode::Usb,
-                    platform: DevicePlatform::Ios,
-                    product_type: None,
-                    product_version: None,
-                })
-                .collect());
+            if let Ok(mut mux) = UsbmuxdConnection::default().await {
+                if let Ok(devices) = mux.get_devices().await {
+                    let usb_devs: Vec<RemoteDeviceInfo> = devices
+                        .into_iter()
+                        .filter(|d| matches!(d.connection_type, Connection::Usb))
+                        .map(|d| RemoteDeviceInfo {
+                            udid: d.udid.clone(),
+                            display_name: format!("iOS Device ({})", d.udid),
+                            transport_mode: TransportMode::Usb,
+                            platform: DevicePlatform::Ios,
+                            product_type: None,
+                            product_version: None,
+                        })
+                        .collect();
+                    if !usb_devs.is_empty() || env.embedded_usb_devices == 0 {
+                        return Ok(usb_devs);
+                    }
+                }
+            }
         }
 
         let devices = NusbBackend.list_devices().await;
@@ -398,7 +470,7 @@ pub mod live {
     }
 
     /// AFC-backed `MediaSource` for physical iOS devices over USB, automatically
-    /// selecting `usbmuxd` when present or embedded `rusbmux` (`nusb`) otherwise.
+    /// selecting `usbmuxd` when an iOS device is attached there or embedded `rusbmux` (`nusb`) otherwise.
     pub struct AfcSource {
         info: RemoteDeviceInfo,
         provider: ActiveProvider,
@@ -409,53 +481,28 @@ pub mod live {
         pub async fn connect_first() -> CoreResult<Self> {
             let env = diagnose_usb_environment_async().await;
             if env.usbmuxd_reachable {
-                let mut mux = UsbmuxdConnection::default()
-                    .await
-                    .map_err(|e| CoreError::UsbmuxdUnavailable(e.to_string()))?;
-                let devices = mux
-                    .get_devices()
-                    .await
-                    .map_err(|e| CoreError::Device(e.to_string()))?;
-
-                let dev = devices
-                    .into_iter()
-                    .find(|d| matches!(d.connection_type, Connection::Usb))
-                    .ok_or_else(|| {
-                        CoreError::Device("no USB-connected iOS device found via usbmuxd".into())
-                    })?;
-
-                let provider = dev.to_provider(UsbmuxdAddr::default(), "DirectSync");
-                let mut info = RemoteDeviceInfo {
-                    udid: dev.udid,
-                    display_name: "iPhone (USB AFC via usbmuxd)".to_string(),
-                    transport_mode: TransportMode::Usb,
-                    platform: DevicePlatform::Ios,
-                    product_type: None,
-                    product_version: None,
-                };
-                if let Ok(mut lockdown) = LockdownClient::connect(&provider).await {
-                    if let Ok(val) = lockdown.get_value(Some("DeviceName"), None).await {
-                        if let Some(name) = val.into_string() {
-                            info.display_name = name;
-                        }
-                    }
-                    if let Ok(val) = lockdown.get_value(Some("ProductType"), None).await {
-                        info.product_type = val.into_string();
-                    }
-                    if let Ok(val) = lockdown.get_value(Some("ProductVersion"), None).await {
-                        info.product_version = val.into_string();
-                    }
+                if let Ok(Some((udid, provider))) = first_usbmuxd_provider().await {
+                    let info = read_usbmuxd_device_info(
+                        &provider,
+                        udid,
+                        "iPhone (USB AFC via usbmuxd)".to_string(),
+                        false,
+                    )
+                    .await?;
+                    return Ok(Self {
+                        info,
+                        provider: ActiveProvider::Usbmuxd(provider),
+                        client: Mutex::new(None),
+                    });
                 }
-
-                return Ok(Self {
-                    info,
-                    provider: ActiveProvider::Usbmuxd(provider),
-                    client: Mutex::new(None),
-                });
+                if env.embedded_usb_devices == 0 {
+                    return Err(CoreError::Device(
+                        "no USB-connected iOS device found via usbmuxd".into(),
+                    ));
+                }
             }
 
-            let (mut info, provider) = connect_embedded_provider().await?;
-            info.display_name = format!("{} (Embedded rusbmux)", info.display_name);
+            let (info, provider) = connect_embedded_provider().await?;
             Ok(Self {
                 info,
                 provider: ActiveProvider::Embedded(provider),

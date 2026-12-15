@@ -1,6 +1,6 @@
 [package]
 name = "directsync-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "DirectSync — Deterministic Phone (iOS & Android) to PC Photo Backup Desktop App"
 authors = ["DirectSync Contributors"]
 edition = "2021"

@@ -152,6 +152,7 @@ impl TransportMode {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SessionStatus {
     InProgress,
+    Paused,
     Completed,
     Aborted,
     Failed,
@@ -161,6 +162,7 @@ impl SessionStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::InProgress => "IN_PROGRESS",
+            Self::Paused => "PAUSED",
             Self::Completed => "COMPLETED",
             Self::Aborted => "ABORTED",
             Self::Failed => "FAILED",

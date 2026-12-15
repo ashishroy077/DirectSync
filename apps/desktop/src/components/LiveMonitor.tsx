@@ -4,6 +4,7 @@ import type { LogEntry, SyncProgressEvent } from "../types";
 
 interface LiveMonitorProps {
   syncing: boolean;
+  paused?: boolean;
   progress: SyncProgressEvent | null;
   logs: LogEntry[];
   onExportLog?: () => void;
@@ -17,7 +18,7 @@ function formatEta(seconds: number | null | undefined): string {
   return `${m}m ${s}s`;
 }
 
-export function LiveMonitor({ syncing, progress, logs, onExportLog }: LiveMonitorProps) {
+export function LiveMonitor({ syncing, paused = false, progress, logs, onExportLog }: LiveMonitorProps) {
   const pct =
     progress && progress.total_bytes > 0
       ? Math.min(100, Math.round((progress.bytes_transferred / progress.total_bytes) * 100))
@@ -28,8 +29,13 @@ export function LiveMonitor({ syncing, progress, logs, onExportLog }: LiveMonito
       <div className="lg:col-span-3 rounded-2xl border border-[#E4E1DB] bg-white p-5 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B]">
-            <Activity className={`h-4 w-4 ${syncing ? "text-[#E11D48] animate-pulse" : "text-[#57534E]"}`} />
+            <Activity className={`h-4 w-4 ${syncing ? "text-[#E11D48] animate-pulse" : paused ? "text-[#E11D48]" : "text-[#57534E]"}`} />
             <span>Live Transfer Monitor</span>
+            {paused && !syncing && (
+              <span className="rounded-full bg-[#18181B] px-2 py-0.5 text-[10px] font-semibold text-[#FAF9F6]">
+                Paused
+              </span>
+            )}
           </div>
           <span className="font-mono tabular-nums text-xs font-semibold text-[#E11D48]">{pct}%</span>
         </div>
@@ -48,7 +54,11 @@ export function LiveMonitor({ syncing, progress, logs, onExportLog }: LiveMonito
               <span>Throughput</span>
             </div>
             <div className="mt-1 font-mono tabular-nums text-base font-semibold text-[#18181B]">
-              {progress ? `${progress.throughput_mbps.toFixed(1)} MB/s` : "0.0 MB/s"}
+              {paused && !syncing
+                ? "Paused"
+                : progress
+                ? `${progress.throughput_mbps.toFixed(1)} MB/s`
+                : "0.0 MB/s"}
             </div>
           </div>
 
@@ -58,7 +68,7 @@ export function LiveMonitor({ syncing, progress, logs, onExportLog }: LiveMonito
               <span>Est. Remaining</span>
             </div>
             <div className="mt-1 font-mono tabular-nums text-base font-semibold text-[#18181B]">
-              {formatEta(progress?.eta_seconds)}
+              {paused && !syncing ? "Paused" : formatEta(progress?.eta_seconds)}
             </div>
           </div>
 

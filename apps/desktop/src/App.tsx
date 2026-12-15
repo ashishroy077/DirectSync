@@ -11,6 +11,7 @@ import {
   Info,
   Link2,
   Moon,
+  Pause,
   Play,
   RefreshCw,
   RotateCcw,
@@ -41,9 +42,11 @@ import {
   getWifiReceiverStatus,
   installFfmpegSidecar,
   isTauriRuntime,
+  listDeviceSubfolders,
   loadSettings,
   openBackupFolder,
   pairUsbDevice,
+  pauseSync,
   pickDestinationFolder,
   requeueBrokenAssets,
   rotateWifiToken,
@@ -72,12 +75,14 @@ import type {
   FirewallStatus,
   FolderPattern,
   LogEntry,
+  PausedBackupState,
   PreferredPlatform,
   RemoteDeviceInfo,
   ScanProgressEvent,
   ScanReport,
   SessionSummary,
   SyncProgressEvent,
+  SyncRequest,
   ThemeMode,
   TranscodeMode,
   VerifyDetailedReport,
@@ -121,7 +126,14 @@ const PAGE_META: Record<ActiveTab, { title: string; subtitle: string }> = {
 };
 
 function sanitizeFolderSegment(name: string): string {
-  return name.replace(/[<>:"/\\|?*]+/g, "_").trim() || "Device";
+  const stripped = name
+    .trim()
+    .replace(/\s+\((?:Embedded rusbmux|USB AFC via usbmuxd)\)$/i, "");
+  const cleaned = stripped
+    .replace(/[<>:"/\\|?*\x00-\x1F]+/g, "_")
+    .trim()
+    .replace(/[. ]+$/, "");
+  return cleaned || "Device";
 }
 
 export function App() {
@@ -148,8 +160,10 @@ export function App() {
   const [scanning, setScanning] = useState(false);
 
   const [syncing, setSyncing] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [progress, setProgress] = useState<SyncProgressEvent | null>(null);
+  const [pausedBackup, setPausedBackup] = useState<PausedBackupState | null>(null);
 
   const [verifyReport, setVerifyReport] = useState<VerifyReport | null>(null);
   const [safeToClear, setSafeToClear] = useState<VerifyDetailedReport["safeToClear"] | null>(null);
@@ -166,7 +180,9 @@ export function App() {
   const [launchAtLogin, setLaunchAtLogin] = useState(false);
   const [autoSyncOnUsb, setAutoSyncOnUsb] = useState(false);
   const [autoStartWifi, setAutoStartWifi] = useState(false);
-  const [useDeviceSubfolder, setUseDeviceSubfolder] = useState(false);
+  const [useDeviceSubfolder, setUseDeviceSubfolder] = useState(true);
+  const [deviceSubfolders, setDeviceSubfolders] = useState<string[]>([]);
+  const [selectedDeviceFolder, setSelectedDeviceFolder] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [mirrorDestPath, setMirrorDestPath] = useState("");
   const [weeklyVerifyEnabled, setWeeklyVerifyEnabled] = useState(false);
@@ -185,6 +201,10 @@ export function App() {
   const lastAutoSyncAtRef = useRef(0);
   const autoSyncStateRef = useRef({ autoSyncOnUsb: false, busy: false });
   const handleSyncTriggerRef = useRef<() => void>(() => {});
+  const handleResumeTriggerRef = useRef<() => void>(() => {});
+  const progressRef = useRef<SyncProgressEvent | null>(null);
+  const pausedBackupRef = useRef<PausedBackupState | null>(null);
+  const connectedDeviceRef = useRef<RemoteDeviceInfo | null>(null);
 
   const pushLog = useCallback((level: LogEntry["level"], message: string) => {
     const timestamp = new Date().toLocaleTimeString([], {
@@ -215,17 +235,34 @@ export function App() {
     }
   }, [pushLog]);
 
+  const refreshDeviceSubfolders = useCallback(async () => {
+    try {
+      const folders = await listDeviceSubfolders(destPath);
+      setDeviceSubfolders(folders);
+      setSelectedDeviceFolder((prev) => {
+        if (prev && folders.includes(prev)) return prev;
+        return folders[0] ?? null;
+      });
+    } catch {
+      setDeviceSubfolders([]);
+    }
+  }, [destPath]);
+
   const effectiveDestPath = useMemo(() => {
+    const cleanBase = destPath.replace(/[\\/]+$/, "");
     if (connectedDevice) {
       const profile = deviceProfiles[connectedDevice.udid];
       if (profile?.customDestPath) return profile.customDestPath;
       if (useDeviceSubfolder) {
-        const cleanBase = destPath.replace(/[\\/]+$/, "");
         return `${cleanBase}\\${sanitizeFolderSegment(connectedDevice.display_name)}`;
       }
+      return destPath;
+    }
+    if (useDeviceSubfolder && selectedDeviceFolder) {
+      return `${cleanBase}\\${selectedDeviceFolder}`;
     }
     return destPath;
-  }, [destPath, useDeviceSubfolder, connectedDevice, deviceProfiles]);
+  }, [destPath, useDeviceSubfolder, connectedDevice, deviceProfiles, selectedDeviceFolder]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -288,6 +325,25 @@ export function App() {
     }, 300);
     return () => clearTimeout(handle);
   }, [destPath]);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+
+  useEffect(() => {
+    pausedBackupRef.current = pausedBackup;
+  }, [pausedBackup]);
+
+  useEffect(() => {
+    void refreshDeviceSubfolders();
+  }, [refreshDeviceSubfolders]);
+
+  useEffect(() => {
+    connectedDeviceRef.current = connectedDevice;
+    if (connectedDevice && useDeviceSubfolder) {
+      setSelectedDeviceFolder(sanitizeFolderSegment(connectedDevice.display_name));
+    }
+  }, [connectedDevice, useDeviceSubfolder]);
 
   useEffect(() => {
     autoSyncStateRef.current = {
@@ -381,15 +437,31 @@ export function App() {
       const u1 = await listen<EnvironmentDiagnostics>("usb-device-changed", (ev) => {
         if (!active) return;
         setDiagnostics(ev.payload);
+        const iosCount = Math.max(
+          ev.payload.usb.usbmuxd_usb_devices ?? 0,
+          ev.payload.usb.embedded_usb_devices
+        );
         pushLog(
           "info",
-          `USB change detected: iOS ${ev.payload.usb.embedded_usb_devices} device(s), Android MTP ${ev.payload.android.ready_device_count}/${ev.payload.android.mtp_device_count} ready.`
+          `USB change detected: iOS ${iosCount} device(s), Android MTP ${ev.payload.android.ready_device_count}/${ev.payload.android.mtp_device_count} ready.`
         );
         const iosReady =
-          ev.payload.usb.usbmuxd_reachable || ev.payload.usb.embedded_usb_devices > 0;
+          (ev.payload.usb.usbmuxd_usb_devices ?? 0) > 0 ||
+          (ev.payload.usb.embedded_rusbmux_enabled && ev.payload.usb.embedded_usb_devices > 0);
         const androidReady =
           ev.payload.android.ready_device_count > 0 || (ev.payload.android.adb_device_count ?? 0) > 0;
         const ready = iosReady || androidReady;
+        if (!ready) {
+          setConnectedDevice(null);
+          if (pausedBackupRef.current) {
+            pushLog(
+              "info",
+              "Phone disconnected while backup is paused. Reconnect USB cable and click Resume when ready."
+            );
+          }
+        } else if (pausedBackupRef.current && !autoSyncStateRef.current.busy) {
+          pushLog("success", "Phone reconnected — click Resume to continue paused backup.");
+        }
         const now = Date.now();
         if (
           ready &&
@@ -398,8 +470,13 @@ export function App() {
           now - lastAutoSyncAtRef.current > 15000
         ) {
           lastAutoSyncAtRef.current = now;
-          pushLog("info", "Auto-sync on USB plug-in triggered...");
-          handleSyncTriggerRef.current();
+          if (pausedBackupRef.current) {
+            pushLog("info", "Auto-resume on USB reconnect triggered...");
+            handleResumeTriggerRef.current();
+          } else {
+            pushLog("info", "Auto-sync on USB plug-in triggered...");
+            handleSyncTriggerRef.current();
+          }
         }
       });
       const u2 = await listen<WifiUploadEvent>("wifi-upload", (ev) => {
@@ -423,7 +500,7 @@ export function App() {
           eta_seconds: null,
         });
       });
-      const u4 = await listen<RemoteDeviceInfo>("device-info-updated", (ev) => {
+      const u4 = await listen<RemoteDeviceInfo | null>("device-info-updated", (ev) => {
         if (!active) return;
         setConnectedDevice(ev.payload);
       });
@@ -554,7 +631,7 @@ export function App() {
   async function handleCleanupTemp() {
     setCleaningTemp(true);
     try {
-      const report = await cleanupStaging(destPath);
+      const report = await cleanupStaging(effectiveDestPath);
       pushLog(
         "success",
         report.removed_files > 0
@@ -574,7 +651,7 @@ export function App() {
       .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`)
       .join("\n");
     try {
-      const savedPath = await saveDiagnosticLog(destPath, lines);
+      const savedPath = await saveDiagnosticLog(effectiveDestPath, lines);
       pushLog("success", `Diagnostic log saved to ${savedPath}`);
     } catch (err) {
       pushLog("error", `Could not save log: ${String(err)}`);
@@ -587,7 +664,7 @@ export function App() {
     if (targets.length === 0) return;
     setRequeueing(true);
     try {
-      const count = await requeueBrokenAssets(destPath, targets);
+      const count = await requeueBrokenAssets(effectiveDestPath, targets);
       pushLog(
         "success",
         `Re-queued ${count} missing/corrupted file(s). Switch to Backup & Scan and click Scan / Sync to restore.`
@@ -717,7 +794,7 @@ export function App() {
     );
     try {
       const report = await scanLibrary(
-        effectiveDestPath,
+        destPath,
         {
           excludeScreenshots,
           afterDate: afterDate || undefined,
@@ -725,10 +802,12 @@ export function App() {
           androidRoots,
           extractMotionPhotos,
           preferredPlatform,
+          useDeviceSubfolder,
         },
         (ev) => setScanProgress(ev)
       );
       setScanReport(report);
+      void refreshDeviceSubfolders();
       pushLog(
         "success",
         `Scan complete: ${report.pending_files} pending (${formatBytes(
@@ -745,6 +824,17 @@ export function App() {
     }
   }
 
+  async function handlePauseSync() {
+    setPausing(true);
+    pushLog("warn", "Pausing backup cleanly (saving progress and .part resume offset)...");
+    try {
+      await pauseSync();
+    } catch (err) {
+      setPausing(false);
+      pushLog("error", `Pause request failed: ${String(err)}`);
+    }
+  }
+
   async function handleCancelSync() {
     setCancelling(true);
     pushLog("warn", "Cancelling cleanly (preserving staged .part offset for resume)...");
@@ -755,46 +845,118 @@ export function App() {
     }
   }
 
-  async function handleSync() {
-    setSyncing(true);
-    setCancelling(false);
+  function handleDiscardPause() {
+    setPausedBackup(null);
     setProgress(null);
-    pushLog("info", `Starting backup to ${effectiveDestPath} (${folderPattern})...`);
+    pushLog("info", "Cleared paused backup state (already-backed-up files remain saved).");
+  }
+
+  async function runSync(request: SyncRequest, resumeFrom?: PausedBackupState) {
+    setSyncing(true);
+    setPausing(false);
+    setCancelling(false);
+    if (!resumeFrom) {
+      progressRef.current = null;
+      setProgress(null);
+      setPausedBackup(null);
+    }
+    pushLog(
+      "info",
+      resumeFrom
+        ? `Resuming backup for ${resumeFrom.deviceName} to ${request.destPath}...`
+        : `Starting backup to ${request.destPath} (${request.folderPattern})...`
+    );
     try {
-      const report = await startSync(
-        {
-          destPath: effectiveDestPath,
-          folderPattern,
-          transcodeMode,
-          dryRun: false,
-          excludeScreenshots,
-          afterDate: afterDate || null,
-          forceFull,
-          androidRoots,
-          extractMotionPhotos,
-          preferredPlatform,
-          mirrorDestPath: mirrorDestPath.trim() ? mirrorDestPath.trim() : null,
-        },
-        (ev) => setProgress(ev)
-      );
+      const report = await startSync(request, (ev) => {
+        progressRef.current = ev;
+        setProgress(ev);
+      });
+      if (report.status === "PAUSED") {
+        const nextPaused: PausedBackupState = {
+          request: { ...request, isResume: false },
+          deviceName:
+            connectedDeviceRef.current?.display_name || resumeFrom?.deviceName || "USB Phone",
+          deviceUdid:
+            report.device_udid || connectedDeviceRef.current?.udid || resumeFrom?.deviceUdid || "",
+          pausedAt: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }),
+          filesTransferred: (resumeFrom?.filesTransferred ?? 0) + report.files_transferred,
+          bytesTransferred: (resumeFrom?.bytesTransferred ?? 0) + report.bytes_transferred,
+          lastProgress: progressRef.current ?? resumeFrom?.lastProgress ?? null,
+        };
+        setPausedBackup(nextPaused);
+        pushLog(
+          "warn",
+          `Backup paused (${report.files_transferred} transferred in this run, .part offsets saved). Safe to unplug phone or click Resume.`
+        );
+        await refreshDeviceSubfolders();
+        await refreshHistory();
+        return;
+      }
+
+      setPausedBackup(null);
       pushLog(
         "success",
         `Backup ${report.status}: ${report.files_transferred} transferred, ${report.files_skipped_fast_path} fast-path skipped, ${report.files_deduped_by_hash} deduped.`
       );
+      await refreshDeviceSubfolders();
       await handleScan();
       await refreshHistory();
     } catch (err) {
       const msg = String(err);
-      pushLog(msg.toLowerCase().includes("cancelled") ? "warn" : "error", `Sync stopped: ${msg}`);
+      if (msg.toLowerCase().includes("cancelled")) {
+        setPausedBackup(null);
+        pushLog("warn", `Sync stopped: ${msg}`);
+      } else if (resumeFrom) {
+        setPausedBackup(resumeFrom);
+        pushLog(
+          "error",
+          `Resume did not start: ${msg}. Reconnect/unlock your phone and click Resume again.`
+        );
+      } else {
+        pushLog("error", `Sync stopped: ${msg}`);
+      }
       await refreshHistory();
     } finally {
       setSyncing(false);
+      setPausing(false);
       setCancelling(false);
     }
   }
 
+  async function handleSync() {
+    await runSync({
+      destPath,
+      folderPattern,
+      transcodeMode,
+      dryRun: false,
+      excludeScreenshots,
+      afterDate: afterDate || null,
+      forceFull,
+      androidRoots,
+      extractMotionPhotos,
+      preferredPlatform,
+      mirrorDestPath: mirrorDestPath.trim() ? mirrorDestPath.trim() : null,
+      isResume: false,
+      useDeviceSubfolder,
+    });
+  }
+
+  async function handleResumeSync() {
+    const activePause = pausedBackupRef.current ?? pausedBackup;
+    if (!activePause) return;
+    await runSync({ ...activePause.request, isResume: true }, activePause);
+  }
+
   handleSyncTriggerRef.current = () => {
     void handleSync();
+  };
+
+  handleResumeTriggerRef.current = () => {
+    void handleResumeSync();
   };
 
   async function handleVerify() {
@@ -840,8 +1002,12 @@ export function App() {
     scanReport && diskSpace && scanReport.pending_bytes > diskSpace.availableBytes
   );
 
+  const iosDeviceCount = Math.max(
+    diagnostics?.usb.usbmuxd_usb_devices ?? 0,
+    diagnostics?.usb.embedded_usb_devices ?? 0
+  );
   const iosReady = Boolean(
-    diagnostics?.usb.usbmuxd_reachable ||
+    (diagnostics?.usb.usbmuxd_usb_devices ?? 0) > 0 ||
       (diagnostics?.usb.embedded_rusbmux_enabled && (diagnostics?.usb.embedded_usb_devices ?? 0) > 0)
   );
   const adbCount = diagnostics?.android.adb_device_count ?? 0;
@@ -889,7 +1055,7 @@ export function App() {
                 <div className="flex items-center gap-2">
                   <h1 className="text-base font-bold tracking-tight text-[#18181B]">DirectSync</h1>
                   <span className="rounded-md bg-[#FAF9F6] border border-[#E4E1DB] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#57534E]">
-                    0.2.0
+                    0.3.0
                   </span>
                 </div>
                 <p className="text-[11px] text-[#57534E]">iOS &amp; Android Photo Backup</p>
@@ -1157,7 +1323,7 @@ export function App() {
                   ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
                   : "border-[#E4E1DB] bg-white text-[#57534E] hover:text-[#18181B]"
               }`}
-              title="About DirectSync v0.2.0"
+              title="About DirectSync v0.3.0"
               aria-label="About DirectSync"
             >
               <Info className="h-4 w-4" />
@@ -1171,85 +1337,150 @@ export function App() {
             <>
               {/* Hero Command Bar */}
               <section className="rounded-2xl border border-[#E4E1DB] bg-white p-5 space-y-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label className="block text-xs font-semibold text-[#18181B]">
-                        Backup Destination Root
-                      </label>
-                      {diskSpace && (
-                        <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-mono tabular-nums ${
-                            insufficientSpace ? "font-semibold text-[#E11D48]" : "text-[#57534E]"
-                          }`}
+                <div className="space-y-1.5">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label className="block text-xs font-semibold text-[#18181B]">
+                          Backup Destination Root
+                        </label>
+                        {diskSpace && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-mono tabular-nums ${
+                              insufficientSpace ? "font-semibold text-[#E11D48]" : "text-[#57534E]"
+                            }`}
+                          >
+                            <HardDrive className="h-3 w-3" />
+                            {formatBytes(diskSpace.availableBytes)} free
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={destPath}
+                          spellCheck={false}
+                          onChange={(e) => setDestPath(e.target.value)}
+                          className="w-full min-w-0 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleBrowse()}
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
                         >
-                          <HardDrive className="h-3 w-3" />
-                          {formatBytes(diskSpace.availableBytes)} free
-                        </span>
-                      )}
+                          <FolderOpen className="h-3.5 w-3.5 text-[#57534E]" />
+                          Browse
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openBackupFolder(effectiveDestPath).catch((e) => pushLog("error", String(e)))}
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                          title="Open backup folder in File Explorer"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 text-[#57534E]" />
+                          Open
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={destPath}
-                        onChange={(e) => setDestPath(e.target.value)}
-                        className="w-full min-w-0 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
-                      />
+
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => void handleBrowse()}
-                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                        onClick={() => void handleScan()}
+                        disabled={scanning || syncing}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
                       >
-                        <FolderOpen className="h-3.5 w-3.5 text-[#57534E]" />
-                        Browse
+                        <ScanSearch className="h-3.5 w-3.5" />
+                        {scanning
+                          ? scanProgress
+                            ? `Scanning (${scanProgress.discovered_files})...`
+                            : "Scanning..."
+                          : "Scan"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void openBackupFolder(destPath).catch((e) => pushLog("error", String(e)))}
-                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
-                        title="Open backup folder in File Explorer"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5 text-[#57534E]" />
-                        Open
-                      </button>
+                      {syncing ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handlePauseSync()}
+                            disabled={pausing || cancelling}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2EFE9] transition disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <Pause className="h-3.5 w-3.5 text-[#E11D48]" />
+                            {pausing ? "Pausing..." : "Pause"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelSync()}
+                            disabled={cancelling}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <Square className="h-3.5 w-3.5 text-[#E11D48]" />
+                            {cancelling ? "Stopping..." : "Cancel"}
+                          </button>
+                        </>
+                      ) : scanning ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelSync()}
+                          disabled={cancelling}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-5 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <Square className="h-3.5 w-3.5 text-[#E11D48]" />
+                          {cancelling ? "Stopping..." : "Cancel"}
+                        </button>
+                      ) : pausedBackup ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleResumeSync()}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-5 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            Resume
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDiscardPause}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                            title="Discard paused backup state"
+                          >
+                            <X className="h-3.5 w-3.5 text-[#57534E]" />
+                            Discard
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleSync()}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-5 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          Sync
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleScan()}
-                      disabled={scanning || syncing}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2.5 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <ScanSearch className="h-3.5 w-3.5" />
-                      {scanning
-                        ? scanProgress
-                          ? `Scanning (${scanProgress.discovered_files})...`
-                          : "Scanning..."
-                        : "Scan"}
-                    </button>
-                    {syncing || scanning ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleCancelSync()}
-                        disabled={cancelling}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-5 py-2.5 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
-                      >
-                        <Square className="h-3.5 w-3.5 text-[#E11D48]" />
-                        {cancelling ? "Stopping..." : "Cancel"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleSync()}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
-                      >
-                        <Play className="h-3.5 w-3.5" />
-                        Sync
-                      </button>
-                    )}
-                  </div>
+                  {useDeviceSubfolder && (
+                    <div className="text-[11px] text-[#57534E] truncate">
+                      {connectedDevice ? (
+                        <>
+                          Auto device folder:{" "}
+                          <code className="font-mono font-medium text-[#18181B]">
+                            {effectiveDestPath}
+                          </code>
+                        </>
+                      ) : (
+                        <>
+                          Automatically creates a{" "}
+                          <code className="font-mono text-[#18181B]">&lt;Device Name&gt;</code>{" "}
+                          subfolder inside{" "}
+                          <code className="font-mono text-[#18181B]">{destPath}</code> when a phone
+                          connects.
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Quick Rules & Format Bar */}
@@ -1391,7 +1622,7 @@ export function App() {
                     }`}
                   >
                     <CheckCircle2 className={`h-3 w-3 ${iosReady ? "text-[#E11D48]" : "text-[#A8A29E]"}`} />
-                    iPhone USB: {diagnostics?.usb.embedded_usb_devices ?? 0}
+                    iPhone USB: {iosDeviceCount}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -1487,9 +1718,59 @@ export function App() {
                 </div>
               )}
 
+              {/* Paused backup banner */}
+              {pausedBackup && !syncing && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-[#18181B]/25 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)] sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#18181B] text-[#FAF9F6]">
+                      <Pause className="h-4 w-4 text-[#E11D48]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#18181B]">
+                        <span>Backup Paused — {pausedBackup.deviceName}</span>
+                        <span className="rounded-full border border-[#E4E1DB] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[10px] font-medium text-[#57534E]">
+                          {pausedBackup.pausedAt}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#57534E]">
+                        {anyHardwareReady
+                          ? "Phone connected and ready — click Resume to continue seamlessly from saved progress."
+                          : androidChargingOnly
+                          ? "Android phone detected in Charging Only mode. Tap 'File transfer' on your phone, then click Resume."
+                          : "Phone disconnected — safe to keep unplugged while paused. Reconnect your phone via USB and click Resume."}
+                      </p>
+                      <p className="mt-1 font-mono text-[11px] text-[#57534E] truncate">
+                        {pausedBackup.filesTransferred} file(s) ({formatBytes(pausedBackup.bytesTransferred)}) saved before pause ·{" "}
+                        {pausedBackup.request.useDeviceSubfolder
+                          ? `${pausedBackup.request.destPath.replace(/[\\/]+$/, "")}\\${sanitizeFolderSegment(pausedBackup.deviceName)}`
+                          : pausedBackup.request.destPath}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleResumeSync()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Resume Backup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDiscardPause}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Live Transfer Monitor + Logs */}
               <LiveMonitor
                 syncing={syncing}
+                paused={Boolean(pausedBackup) && !syncing}
                 progress={progress}
                 logs={logs}
                 onExportLog={() => void handleExportLog()}
@@ -1582,7 +1863,29 @@ export function App() {
           )}
 
           {tab === "library" && (
-            <LibraryPage destPath={effectiveDestPath} onLog={pushLog} />
+            <div className="space-y-4">
+              {useDeviceSubfolder && !connectedDevice && deviceSubfolders.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4E1DB] bg-white px-5 py-3 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
+                  <span className="text-xs font-medium text-[#57534E]">
+                    Viewing device backup folder:{" "}
+                    <code className="font-mono text-[#18181B]">{effectiveDestPath}</code>
+                  </span>
+                  <select
+                    value={selectedDeviceFolder ?? ""}
+                    onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
+                    className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    title="Select backed-up device folder"
+                  >
+                    {deviceSubfolders.map((folder) => (
+                      <option key={folder} value={folder}>
+                        {folder}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <LibraryPage destPath={effectiveDestPath} onLog={pushLog} />
+            </div>
           )}
 
           {tab === "verify" && (
@@ -1594,19 +1897,35 @@ export function App() {
                   </h3>
                   <p className="text-xs text-[#57534E] mt-1">
                     Re-hashes every committed file under{" "}
-                    <code className="font-mono text-[#18181B]">{destPath}</code> against its SQLite
+                    <code className="font-mono text-[#18181B]">{effectiveDestPath}</code> against its SQLite
                     BLAKE3 digest.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleVerify()}
-                  disabled={verifying}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#E11D48] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#BE123C] transition disabled:opacity-50"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  {verifying ? "Verifying..." : "Run BLAKE3 Audit"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {useDeviceSubfolder && !connectedDevice && deviceSubfolders.length > 0 && (
+                    <select
+                      value={selectedDeviceFolder ?? ""}
+                      onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
+                      className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      title="Select backed-up device folder to verify"
+                    >
+                      {deviceSubfolders.map((folder) => (
+                        <option key={folder} value={folder}>
+                          {folder}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleVerify()}
+                    disabled={verifying}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#E11D48] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#BE123C] transition disabled:opacity-50"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {verifying ? "Verifying..." : "Run BLAKE3 Audit"}
+                  </button>
+                </div>
               </div>
 
               {verifyReport ? (
@@ -1717,17 +2036,33 @@ export function App() {
                 <div>
                   <h3 className="text-sm font-semibold text-[#18181B]">Recent Sync Sessions</h3>
                   <p className="text-[11px] text-[#57534E]">
-                    Recorded in <code className="font-mono">{destPath}\directsync.db</code>
+                    Recorded in <code className="font-mono">{effectiveDestPath}\directsync.db</code>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void refreshHistory()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5 text-[#E11D48]" />
-                  Refresh
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {useDeviceSubfolder && !connectedDevice && deviceSubfolders.length > 0 && (
+                    <select
+                      value={selectedDeviceFolder ?? ""}
+                      onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
+                      className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      title="Select backed-up device folder"
+                    >
+                      {deviceSubfolders.map((folder) => (
+                        <option key={folder} value={folder}>
+                          {folder}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void refreshHistory()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-[#E11D48]" />
+                    Refresh
+                  </button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">

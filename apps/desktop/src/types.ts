@@ -73,7 +73,7 @@ export interface ScanReport {
 export interface SyncReport {
   session_id: string;
   device_udid: string;
-  status: "IN_PROGRESS" | "COMPLETED" | "ABORTED" | "FAILED";
+  status: "IN_PROGRESS" | "PAUSED" | "COMPLETED" | "ABORTED" | "FAILED";
   files_transferred: number;
   files_skipped_fast_path: number;
   files_deduped_by_hash: number;
@@ -167,6 +167,7 @@ export interface AndroidEnvironmentStatus {
 export interface UsbEnvironmentStatus {
   usbmuxd_reachable: boolean;
   usbmuxd_endpoint: string;
+  usbmuxd_usb_devices?: number;
   embedded_rusbmux_enabled: boolean;
   embedded_usb_devices: number;
   active_backend: string;
@@ -268,6 +269,18 @@ export interface SyncRequest {
   extractMotionPhotos?: boolean;
   preferredPlatform?: PreferredPlatform;
   mirrorDestPath?: string | null;
+  isResume?: boolean;
+  useDeviceSubfolder?: boolean;
+}
+
+export interface PausedBackupState {
+  request: SyncRequest;
+  deviceName: string;
+  deviceUdid: string;
+  pausedAt: string;
+  filesTransferred: number;
+  bytesTransferred: number;
+  lastProgress: SyncProgressEvent | null;
 }
 
 export interface AppSettings {
