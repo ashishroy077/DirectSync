@@ -4,6 +4,19 @@
 
 Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desktop app and CLI written in Rust + Tauri v2 + React.
 
+**[⬇ Download the latest release](https://github.com/ashishroy077/DirectSync/releases/latest)**
+
+## Screenshots
+
+### Back up — one button, plain English
+![DirectSync backup screen](docs/screenshots/backup.svg)
+
+### My photos — everything already on this PC
+![DirectSync library screen](docs/screenshots/my-photos.svg)
+
+### Send over Wi-Fi — no cable needed
+![DirectSync Wi-Fi sync screen](docs/screenshots/wifi-sync.svg)
+
 ## Workspace Layout
 
 - `crates/directsync-core`: Core backup library (`MediaSource` trait, `MockDeviceSource`, dual-backend `AfcSource` supporting `usbmuxd` + embedded `rusbmux`, SQLite WAL state store, target-volume `.directsync_staging/` atomic commit, BLAKE3 verification, byte-range `.part` resume, EXIF + QuickTime metadata extraction, `ContentIdentifier` Live Photo & `.AAE`/mutation grouping, optional `ffmpeg` sidecar, and local Wi-Fi LAN receiver + mDNS advertisement).
