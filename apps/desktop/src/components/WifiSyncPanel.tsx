@@ -73,12 +73,11 @@ export function WifiSyncPanel({
             <div className="flex items-center gap-2">
               <Wifi className={`h-5 w-5 ${running ? "text-[#0D9488]" : "text-[#47617A]"}`} />
               <h2 className="text-base font-semibold text-[#0A2540]">
-                Local Wi-Fi Drop Receiver &amp; mDNS
+                Send over Wi-Fi — scan the QR code
               </h2>
             </div>
             <p className="text-xs text-[#47617A] mt-1">
-              Receives full-resolution photos &amp; videos over your local Wi-Fi from an iPhone
-              (Safari / Shortcut) or Android phone (Chrome / Files) using BLAKE3 &amp; atomic staging.
+              Point your phone camera at the QR code, pick photos, done. Full quality, home Wi-Fi only — nothing leaves your house.
             </p>
           </div>
 
@@ -93,7 +92,7 @@ export function WifiSyncPanel({
             }`}
           >
             <Power className="h-4 w-4" />
-            {busy ? "Updating..." : running ? "Stop Wi-Fi Receiver" : "Start Wi-Fi Receiver"}
+            {busy ? "Updating..." : running ? "Stop Wi-Fi" : "Start Wi-Fi pairing"}
           </button>
         </div>
 

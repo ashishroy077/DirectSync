@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23
+- First-run onboarding wizard: connect phone → choose folder → first backup (skippable, shown once).
+- Automatic backup up front: back up when you plug in (USB), Wi-Fi receiver on launch for QR pairing, weekly health check — plain-English toggles on the Back up screen.
+- Backup health card: last backup, failures with one-tap check & retry.
+- Duplicates & storage forecast: duplicate copies skipped and space saved, plus how many more backups fit.
+- Safe-to-delete report: after a verified health check, exact space you could free on your phone, copyable report — DirectSync never deletes automatically.
+- Wi-Fi screen in plain English: scan the QR code, pick photos, done.
+
 ## 0.5.0 — 2026-12-23
 - Full mockup UI (not just a recolour): clean navy sidebar, one job per screen.
 - Backup screen rebuilt around your phone: device card with model name (e.g. iPhone 15 Pro), new-items count and size, friendly progress ("Copying 342 of 1,240 — about 4 minutes left"), "All backed up" state.

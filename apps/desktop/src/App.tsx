@@ -54,6 +54,7 @@ import { LiveMonitor } from "./components/LiveMonitor";
 import { SettingsPage } from "./components/SettingsPage";
 import { StorageBreakdown } from "./components/StorageBreakdown";
 import { WifiSyncPanel } from "./components/WifiSyncPanel";
+import { Enhancements, Onboarding } from "./components/Enhancements";
 import type {
   AssetType,
   DeviceProfile,
@@ -202,6 +203,8 @@ export function App() {
   const [deviceSubfolders, setDeviceSubfolders] = useState<string[]>([]);
   const [selectedDeviceFolder, setSelectedDeviceFolder] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>("light");
+  const [showOnboarding, setShowOnboarding] = useState(() => { try { return !localStorage.getItem("directsync-onboarded") && !new URLSearchParams(location.search).has("onboarded"); } catch { return false; } });
+  const finishOnboarding = () => { try { localStorage.setItem("directsync-onboarded", "1"); } catch {} setShowOnboarding(false); };
   const [mirrorDestPath, setMirrorDestPath] = useState("");
   const [weeklyVerifyEnabled, setWeeklyVerifyEnabled] = useState(false);
   const [windowsToastsEnabled, setWindowsToastsEnabled] = useState(true);
@@ -1078,12 +1081,13 @@ export function App() {
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#F3F7FA] text-[#0A2540] flex">
+      {showOnboarding && <Onboarding destPath={destPath} onDone={finishOnboarding} onWifi={() => { finishOnboarding(); setTab("wifi"); }} />}
       <aside className="w-[232px] shrink-0 h-full bg-[#0A2540] text-white flex flex-col px-4 py-5">
         <div className="flex items-center gap-3 px-1">
           <img src="/app-icon.png" alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-0.5" />
           <div>
             <div className="font-bold leading-tight">DirectSync</div>
-            <div className="text-[11px] text-[#9DB8CC]">v0.5.0 · No cloud</div>
+            <div className="text-[11px] text-[#9DB8CC]">v0.6.0 · No cloud</div>
           </div>
         </div>
         <nav className="mt-8 space-y-1">
@@ -1160,6 +1164,12 @@ export function App() {
                 )}
               </section>
 
+              <Enhancements destPath={effectiveDestPath} history={history} freeBytes={diskSpace?.availableBytes ?? null}
+                autoSyncOnUsb={autoSyncOnUsb} setAutoSyncOnUsb={setAutoSyncOnUsb}
+                autoStartWifi={autoStartWifi} setAutoStartWifi={setAutoStartWifi}
+                weeklyVerify={weeklyVerifyEnabled} setWeeklyVerify={setWeeklyVerifyEnabled}
+                onVerify={() => setTab("verify")} onWifi={() => setTab("wifi")}
+                safeVerifiedBytes={safeToClear?.integrity_clean ? safeToClear.verified_bytes : null} />
               <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-5 shadow-[0_2px_12px_rgba(10,37,64,0.05)]">
                 <div>
                   <label className="text-sm font-semibold">Save to</label>
