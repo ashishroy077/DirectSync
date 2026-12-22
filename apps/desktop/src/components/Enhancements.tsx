@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Copy, Download, HardDrive, HeartPulse, QrCode, RefreshCw, ShieldCheck, Smartphone, Sparkles, Users, X, Zap } from "lucide-react";
+import { CheckCircle2, Copy, Download, HardDrive, HeartPulse, QrCode, RefreshCw, Lock, ShieldCheck, Smartphone, Sparkles, Users, X, Zap } from "lucide-react";
 import { formatBytes, getStorageAnalytics } from "../api";
 import type { DeviceProfile, SessionSummary, StorageAnalyticsSummary } from "../types";
 
-export const APP_VERSION = "0.7.0";
+export const APP_VERSION = "0.8.0";
 
 function Switch({label,hint,checked,onChange}:{label:string;hint:string;checked:boolean;onChange:(v:boolean)=>void}){
  return <div className="flex items-center justify-between gap-4"><div><div className="text-sm font-semibold">{label}</div><div className="text-xs text-[#47617A]">{hint}</div></div>
@@ -131,5 +131,64 @@ export function FamilyProfiles({profiles,folders,selectedFolder,connectedName,on
      onClick={()=>{onSelectFolder(f);onOpenLibrary()}}
      className={`rounded-xl px-3.5 py-2 text-sm font-semibold ${selectedFolder===f?"bg-[#0D9488] text-white":"border border-[#C3D4E2] hover:bg-[#F3F7FA]"}`}>{f}</button>)}</div>
   </div>}
+ </section>;
+}
+
+// --- Encrypted vault / export (AES-256-GCM, PBKDF2-SHA256 210k, WebCrypto) ---
+// Real client-side encryption for an exported backup index or any file you pick.
+// The password never leaves this PC and is never stored. Backup photos in your
+// folder stay readable by design (so My photos / verify keep working); encrypt
+// an export here before putting it on a USB drive or sending it anywhere.
+const b64=(b:ArrayBuffer|Uint8Array)=>btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer)));
+const unb64=(t:string)=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function vaultKey(password:string,salt:Uint8Array){
+ const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+ return crypto.subtle.deriveKey({name:"PBKDF2",salt:salt as BufferSource,iterations:210000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+export function PrivacyVault({destPath,history}:{destPath:string;history:SessionSummary[]}){
+ const [password,setPassword]=useState("");const [msg,setMsg]=useState<string|null>(null);const [busy,setBusy]=useState(false);
+ const strength=password.length>=16?"Strong":password.length>=12?"Good":password.length>=8?"Okay — longer is better":"Use at least 8 characters";
+ const download=(name:string,blob:Blob)=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
+ const encryptBytes=async(name:string,data:Uint8Array)=>{
+  const salt=crypto.getRandomValues(new Uint8Array(16));const iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await vaultKey(password,salt);
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv:iv as BufferSource},key,data as BufferSource);
+  return JSON.stringify({app:"DirectSync",kind:"encrypted-export",version:1,name,salt:b64(salt),iv:b64(iv),data:b64(cipher)});
+ };
+ const run=async(fn:()=>Promise<void>)=>{if(password.length<8){setMsg("Set a password of at least 8 characters first.");return}setBusy(true);setMsg(null);try{await fn()}catch{setMsg("That didn't work — wrong password, or the file is damaged.")}finally{setBusy(false)}};
+ const exportIndex=()=>run(async()=>{
+  const index=JSON.stringify({exportedAt:new Date().toISOString(),backupFolder:destPath,backups:history.map(h=>({started:h.started_at,completed:h.completed_at,copied:h.files_transferred,failed:h.files_failed,bytes:h.bytes_transferred}))},null,2);
+  download("directsync-backup-index.dsyncvault",new Blob([await encryptBytes("backup-index.json",new TextEncoder().encode(index))],{type:"application/json"}));
+  setMsg("Encrypted backup index saved. Keep the password safe — without it, nobody (including us) can open it.");
+ });
+ const encryptFile=(f:File)=>run(async()=>{
+  if(f.size>500*1024*1024){setMsg("That file is over 500 MB — zip it first, then encrypt the zip.");return}
+  download(`${f.name}.dsyncvault`,new Blob([await encryptBytes(f.name,new Uint8Array(await f.arrayBuffer()))],{type:"application/json"}));
+  setMsg(`Encrypted copy of ${f.name} saved.`);
+ });
+ const decryptFile=(f:File)=>run(async()=>{
+  const j=JSON.parse(await f.text()) as {name:string;salt:string;iv:string;data:string};
+  const key=await vaultKey(password,unb64(j.salt));
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(j.iv) as BufferSource},key,unb64(j.data) as BufferSource);
+  download(j.name||"directsync-decrypted",new Blob([plain]));
+  setMsg(`Decrypted ${j.name} — check your downloads.`);
+ });
+ return <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-4 shadow-[0_2px_12px_rgba(10,37,64,0.05)]" aria-label="Encryption">
+  <div className="flex items-center gap-2 font-bold"><Lock className="h-5 w-5 text-[#0D9488]"/>Encryption</div>
+  <p className="text-sm text-[#47617A]">Lock a copy of your backup index — or any file, like a zip of photos — with AES-256 encryption before it goes on a USB drive or anywhere else. The password stays on this PC and is never stored. Photos in your backup folder stay readable so browsing and health checks keep working.</p>
+  <div>
+   <label className="text-sm font-semibold" htmlFor="vault-password">Password</label>
+   <input id="vault-password" type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Choose a strong password"
+    className="mt-1.5 w-full rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3.5 py-2.5 text-sm focus:border-[#0D9488] focus:outline-none"/>
+   <div className="mt-1 text-xs text-[#47617A]">{password?strength:"At least 8 characters — a short sentence works best."}</div>
+  </div>
+  <div className="flex flex-wrap gap-2">
+   <button type="button" disabled={busy} onClick={()=>void exportIndex()} className="rounded-xl bg-[#0A2540] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#12365C] disabled:opacity-50">Encrypt backup index</button>
+   <label className="cursor-pointer rounded-xl border border-[#C3D4E2] px-4 py-2.5 text-sm font-semibold hover:bg-[#F3F7FA]">Encrypt a file…
+    <input type="file" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void encryptFile(f);e.target.value=""}}/></label>
+   <label className="cursor-pointer rounded-xl border border-[#C3D4E2] px-4 py-2.5 text-sm font-semibold hover:bg-[#F3F7FA]">Decrypt a .dsyncvault…
+    <input type="file" accept=".dsyncvault,application/json" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void decryptFile(f);e.target.value=""}}/></label>
+  </div>
+  {msg&&<p className="text-sm font-medium text-[#0A2540]" role="status">{msg}</p>}
  </section>;
 }

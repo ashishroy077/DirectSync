@@ -8,9 +8,9 @@ Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desk
 
 ## Screenshots
 
-New in 0.7.0: family phone profiles (own folder/settings/history per phone), a searchable library (date range, sorting, ★ favourites), and automatic update checks.
+New in 0.8.0: encryption (AES-256 locked backup index / file export, password never stored) and localisation — English, हिन्दी, Español, Deutsch, Français, العربية (RTL), remembered between launches.
 
-### Back up — your phone, one big button (v0.7.0)
+### Back up — your phone, one big button 
 ![DirectSync backup screen](docs/screenshots/backup.svg)
 
 ### My photos — everything already on this PC

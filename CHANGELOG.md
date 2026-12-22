@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 — 2026-12-23
+- Encryption: AES-256-GCM (PBKDF2-SHA256, 210k iterations) encrypted backup-index export and encrypt/decrypt any file (`.dsyncvault`) on the Back up screen. Password never leaves the PC and is never stored; wrong password fails cleanly. Backup-folder photos stay readable so browsing/health checks keep working — encrypt an export before USB/sharing.
+- Localisation: English, हिन्दी, Español, Deutsch, Français, العربية (full RTL) for navigation, page titles, Back Up Now and theme/language controls; auto-detects system language first run, remembered after. Selector in the sidebar.
+- No code signing (parked by choice); restore/export to phone remains last, for 1.0.0.
+
 ## 0.7.0 — 2026-12-23
 - Family phones: every phone gets its own profile, folder, settings and history — save the connected phone, rename profiles, and jump straight into a phone's photos from the Back up screen.
 - Searchable library: find photos by date range, sort newest/oldest/largest/name, star favourites and filter to them, press `/` to search and `Esc` to close a preview.

@@ -54,7 +54,8 @@ import { LiveMonitor } from "./components/LiveMonitor";
 import { SettingsPage } from "./components/SettingsPage";
 import { StorageBreakdown } from "./components/StorageBreakdown";
 import { WifiSyncPanel } from "./components/WifiSyncPanel";
-import { APP_VERSION, Enhancements, FamilyProfiles, Onboarding, UpdateCheck } from "./components/Enhancements";
+import { APP_VERSION, Enhancements, FamilyProfiles, Onboarding, PrivacyVault, UpdateCheck } from "./components/Enhancements";
+import { LOCALES, STRINGS, loadLocale, type Locale } from "./i18n";
 import type {
   AssetType,
   DeviceProfile,
@@ -82,36 +83,6 @@ import type {
 
 type ActiveTab = "backup" | "library" | "wifi" | "verify" | "history" | "settings" | "about";
 
-const PAGE_META: Record<ActiveTab, { title: string; subtitle: string }> = {
-  backup: {
-    title: "Back up your phone photos",
-    subtitle: "Plug in your phone, pick a folder, press Back Up. No cloud, no subscription.",
-  },
-  library: {
-    title: "My photos",
-    subtitle: "Everything already backed up on this PC.",
-  },
-  wifi: {
-    title: "Send over Wi-Fi",
-    subtitle: "No cable? Scan the QR code with your phone and send photos over your home Wi-Fi.",
-  },
-  verify: {
-    title: "Check my backup",
-    subtitle: "Make sure every backed-up photo is complete and undamaged.",
-  },
-  history: {
-    title: "History",
-    subtitle: "Every backup you have run, newest first.",
-  },
-  settings: {
-    title: "Settings",
-    subtitle: "Folders, automatic backup, and phone connection help.",
-  },
-  about: {
-    title: "About DirectSync",
-    subtitle: "Your photos, on your PC. No cloud, no subscription.",
-  },
-};
 
 function sanitizeFolderSegment(name: string): string {
   const stripped = name
@@ -157,6 +128,9 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
 
 export function App() {
   const [tab, setTab] = useState<ActiveTab>(() => { const t = new URLSearchParams(location.search).get("tab"); return (["backup","library","wifi","verify","history","settings","about"].includes(t ?? "") ? t : "backup") as ActiveTab; });
+  const [locale, setLocale] = useState<Locale>(() => loadLocale());
+  const t = STRINGS[locale];
+  useEffect(() => { try { localStorage.setItem("directsync-locale", locale); } catch { /* ignore */ } document.documentElement.lang = locale; document.documentElement.dir = LOCALES.find((l) => l.id === locale)?.dir ?? "ltr"; }, [locale]);
   const [destPath, setDestPath] = useState("D:\\DirectSyncBackup");
   const [folderPattern, setFolderPattern] = useState<FolderPattern>("YYYY/MM - Month/DD");
   const [transcodeMode, setTranscodeMode] = useState<TranscodeMode>("KEEP_ORIGINAL");
@@ -1069,12 +1043,12 @@ export function App() {
   }, []);
 
   const navItems = [
-    { id: "backup", label: "Back up", icon: ScanSearch },
-    { id: "library", label: "My photos", icon: Images },
-    { id: "wifi", label: "Send over Wi-Fi", icon: Wifi },
-    { id: "verify", label: "Check backup", icon: ShieldCheck },
-    { id: "history", label: "History", icon: History },
-    { id: "settings", label: "Settings", icon: Settings },
+    { id: "backup", label: t.backup, icon: ScanSearch },
+    { id: "library", label: t.library, icon: Images },
+    { id: "wifi", label: t.wifi, icon: Wifi },
+    { id: "verify", label: t.verify, icon: ShieldCheck },
+    { id: "history", label: t.history, icon: History },
+    { id: "settings", label: t.settings, icon: Settings },
   ] as const;
   const model = deviceModelName(connectedDevice);
   const pct = progress && progress.total_files > 0 ? Math.min(100, Math.round((progress.file_index / progress.total_files) * 100)) : 0;
@@ -1087,7 +1061,7 @@ export function App() {
           <img src="/app-icon.png" alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-0.5" />
           <div>
             <div className="font-bold leading-tight">DirectSync</div>
-            <div className="text-[11px] text-[#9DB8CC]">v{APP_VERSION} · No cloud</div>
+            <div className="text-[11px] text-[#9DB8CC]">v{APP_VERSION} · {t.noCloud}</div>
           </div>
         </div>
         <nav className="mt-8 space-y-1">
@@ -1116,8 +1090,12 @@ export function App() {
               <button type="button" onClick={() => void refreshDiagnostics()} className="ml-auto p-1 hover:text-white" title="Refresh"><RefreshCw className={`h-3.5 w-3.5 ${diagLoading ? "animate-spin" : ""}`} /></button>
             </div>
           </div>
+          <label className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-[#C7DCEC]"><span>{t.language}</span>
+            <select aria-label={t.language} value={locale} onChange={(e) => setLocale(e.target.value as Locale)} className="ml-auto rounded-lg bg-white/10 px-2 py-1 text-sm text-white [&>option]:text-[#0A2540]">
+              {LOCALES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select></label>
           <button type="button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-[#C7DCEC] hover:bg-white/10">
-            {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}{theme === "light" ? "Dark mode" : "Light mode"}
+            {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}{theme === "light" ? t.darkMode : t.lightMode}
           </button>
         </div>
       </aside>
@@ -1125,8 +1103,8 @@ export function App() {
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <header className="shrink-0 px-8 pt-7 pb-4 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-[26px] font-bold tracking-tight">{PAGE_META[tab].title}</h2>
-            <p className="text-sm text-[#47617A] mt-0.5">{PAGE_META[tab].subtitle}</p>
+            <h2 className="text-[26px] font-bold tracking-tight">{t.titles[tab][0]}</h2>
+            <p className="text-sm text-[#47617A] mt-0.5">{t.titles[tab][1]}</p>
           </div>
           <button type="button" onClick={() => setTab("about")} className="rounded-full border border-[#D7E3EC] bg-white p-2 text-[#47617A]" title="About DirectSync"><Info className="h-4 w-4" /></button>
         </header>
@@ -1176,6 +1154,7 @@ export function App() {
                 weeklyVerify={weeklyVerifyEnabled} setWeeklyVerify={setWeeklyVerifyEnabled}
                 onVerify={() => setTab("verify")} onWifi={() => setTab("wifi")}
                 safeVerifiedBytes={safeToClear?.integrity_clean ? safeToClear.verified_bytes : null} />
+              <PrivacyVault destPath={effectiveDestPath} history={history} />
               <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-5 shadow-[0_2px_12px_rgba(10,37,64,0.05)]">
                 <div>
                   <label className="text-sm font-semibold">Save to</label>
@@ -1228,7 +1207,7 @@ export function App() {
                   <button type="button" onClick={handleDiscardPause} className="rounded-2xl border border-[#C3D4E2] bg-white px-6 font-semibold">Discard</button>
                 </div>
               ) : (
-                <button type="button" onClick={() => void handleSync()} disabled={scanning} className="w-full rounded-2xl bg-[#0D9488] py-4 text-lg font-bold text-white shadow-[0_6px_20px_rgba(13,148,136,0.35)] hover:bg-[#0F766E] disabled:opacity-50">Back Up Now</button>
+                <button type="button" onClick={() => void handleSync()} disabled={scanning} className="w-full rounded-2xl bg-[#0D9488] py-4 text-lg font-bold text-white shadow-[0_6px_20px_rgba(13,148,136,0.35)] hover:bg-[#0F766E] disabled:opacity-50">{t.backUpNow}</button>
               )}
               <p className="text-center text-xs text-[#7A93A8]">Photos stay on this PC. Nothing is uploaded, nothing is deleted from your phone.</p>
 
