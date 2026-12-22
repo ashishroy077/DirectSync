@@ -303,3 +303,12 @@ export interface AppSettings {
   lastVerifyAt?: string | null;
   deviceProfiles: Record<string, DeviceProfile>;
 }
+
+export interface ExportReport {
+  exportedFiles: number;
+  failedFiles: number;
+  exportedBytes: number;
+  exportPath: string;
+  manifestPath: string;
+  failures: string[];
+}

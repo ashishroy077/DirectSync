@@ -1,5 +1,7 @@
 import {
   BarChart3,
+  Download,
+  FolderDown,
   Check,
   Copy,
   ExternalLink,
@@ -19,7 +21,9 @@ import {
   formatBytes,
   getAssetThumbnail,
   getStorageAnalytics,
+  exportAssets,
   listBackedUpAssets,
+  pickDestinationFolder,
   revealInExplorer,
 } from "../api";
 import type { AssetType, BackedUpAsset, StorageAnalyticsSummary } from "../types";
@@ -36,6 +40,8 @@ function AssetThumbnailCard({
   onReveal,
   favourite,
   onToggleFavourite,
+  selected,
+  onToggleSelected,
 }: {
   destPath: string;
   asset: BackedUpAsset;
@@ -43,6 +49,8 @@ function AssetThumbnailCard({
   onReveal: (relPath: string) => void;
   favourite: boolean;
   onToggleFavourite: (asset: BackedUpAsset) => void;
+  selected: boolean;
+  onToggleSelected: (asset: BackedUpAsset) => void;
 }) {
   const [thumb, setThumb] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
@@ -68,7 +76,7 @@ function AssetThumbnailCard({
   const isVideo = asset.asset_type === "VIDEO" || asset.asset_type === "LIVE_PHOTO_VIDEO";
 
   return (
-    <div className="group rounded-2xl border border-[#D7E3EC] bg-[#F3F7FA] overflow-hidden flex flex-col transition hover:border-[#0A2540]">
+    <div className="group relative rounded-2xl border border-[#D7E3EC] bg-[#F3F7FA] overflow-hidden flex flex-col transition hover:border-[#0A2540]">
       <button
         type="button"
         onClick={() => onSelect(asset, thumb)}
@@ -91,8 +99,12 @@ function AssetThumbnailCard({
         <span className="absolute top-2 left-2 rounded-md bg-[#0A2540]/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#F3F7FA]">
           {asset.asset_type}
         </span>
+        {selected && <span className="absolute inset-0 border-4 border-[#0D9488] rounded-t-2xl pointer-events-none" />}
       </button>
 
+      <label className="absolute right-2 top-2 z-10 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/95 px-2 py-1 text-[10px] font-bold text-[#0A2540] shadow-sm" title="Select for restore / export">
+        <input type="checkbox" checked={selected} onChange={() => onToggleSelected(asset)} className="h-4 w-4 accent-[#0D9488]" /> Select
+      </label>
       <div className="p-2.5 flex items-center justify-between gap-2 bg-white border-t border-[#D7E3EC]">
         <div className="min-w-0">
           <div className="font-mono text-[11px] font-medium text-[#0A2540] truncate" title={fileName}>
@@ -140,7 +152,16 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
   const [favourites, setFavourites] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("directsync-favourites") ?? "[]") as string[]; } catch { return []; }
   });
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [preserveStructure, setPreserveStructure] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const toggleSelected = useCallback((asset: BackedUpAsset) => {
+    setSelectedPaths((prev) => prev.includes(asset.relative_local_path)
+      ? prev.filter((path) => path !== asset.relative_local_path)
+      : [...prev, asset.relative_local_path]);
+  }, []);
   const toggleFavourite = useCallback((asset: BackedUpAsset) => {
     setFavourites((prev) => {
       const next = prev.includes(asset.blake3_hash)
@@ -226,8 +247,49 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
     }
   }
 
+  const selectedAssets = assets.filter((a) => selectedPaths.includes(a.relative_local_path));
+  const selectedBytes = selectedAssets.reduce((sum, a) => sum + a.file_size, 0);
+
+  async function handleExport(paths = selectedPaths) {
+    if (!paths.length || exporting) return;
+    const folder = await pickDestinationFolder(destPath);
+    if (!folder) return;
+    setExporting(true); setExportMessage("");
+    try {
+      const report = await exportAssets({ destPath, relativePaths: paths, exportPath: folder, preserveStructure });
+      const message = `Exported ${report.exportedFiles} file${report.exportedFiles === 1 ? "" : "s"} (${formatBytes(report.exportedBytes)}) to ${report.exportPath}${report.failedFiles ? ` — ${report.failedFiles} failed` : ""}. Original backup unchanged; nothing overwritten.`;
+      setExportMessage(message);
+      onLog(report.failedFiles ? "warn" : "success", message);
+      if (!report.failedFiles) setSelectedPaths([]);
+    } catch (err) {
+      const message = `Restore / export failed: ${String(err)}`;
+      setExportMessage(message); onLog("error", message);
+    } finally { setExporting(false); }
+  }
+
   return (
     <div className="space-y-5">
+      <section className="rounded-2xl border border-[#BFE3DD] bg-[#EAF6F3] p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+        <div className="flex flex-wrap items-center gap-3">
+          <FolderDown className="h-6 w-6 text-[#0D9488]" />
+          <div className="min-w-56 flex-1">
+            <h3 className="text-sm font-bold text-[#0A2540]">Restore / export selected photos</h3>
+            <p className="text-xs text-[#47617A]">Tick photos below, choose a folder, and DirectSync creates a dated restore package with a manifest and phone-import instructions. It never overwrites files or changes your backup.</p>
+          </div>
+          <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#0A2540]">{selectedPaths.length} selected · {formatBytes(selectedBytes)}</span>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0A2540]">
+            <input type="checkbox" checked={preserveStructure} onChange={(e) => setPreserveStructure(e.target.checked)} className="h-4 w-4 accent-[#0D9488]" />
+            Keep date folders
+          </label>
+          <button type="button" disabled={!visibleAssets.length} onClick={() => setSelectedPaths(visibleAssets.map((a) => a.relative_local_path))} className="rounded-xl border border-[#0D9488] bg-white px-3 py-2 text-xs font-bold text-[#0A2540] disabled:opacity-50">Select shown</button>
+          <button type="button" disabled={!selectedPaths.length} onClick={() => setSelectedPaths([])} className="rounded-xl border border-[#C3D4E2] bg-white px-3 py-2 text-xs font-bold text-[#0A2540] disabled:opacity-50">Clear</button>
+          <button type="button" disabled={!selectedPaths.length || exporting} onClick={() => void handleExport()} className="inline-flex items-center gap-2 rounded-xl bg-[#0D9488] px-4 py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-50">
+            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Restore / Export"}
+          </button>
+        </div>
+        {exportMessage && <p className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-medium text-[#0A2540]">{exportMessage}</p>}
+        <p className="mt-2 text-[11px] text-[#47617A]">iPhone: import the package with Windows Photos or Finder/Apple Devices — iOS ignores files merely copied into DCIM. Android: copy it into DCIM/Pictures in File Transfer mode.</p>
+      </section>
       {/* Storage Analytics Strip */}
       {analytics && (
         <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -403,6 +465,8 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                     onReveal={(rel) => void handleReveal(rel)}
                     favourite={favourites.includes(asset.blake3_hash)}
                     onToggleFavourite={toggleFavourite}
+                    selected={selectedPaths.includes(asset.relative_local_path)}
+                    onToggleSelected={toggleSelected}
                   />
                 ))}
               </div>
@@ -434,6 +498,9 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                   visibleAssets.map((asset) => (
                     <tr key={`${asset.id}-${asset.blake3_hash}`} className="hover:bg-[#F3F7FA]">
                       <td className="px-5 py-2.5 max-w-[300px]">
+                        <label className="mb-1 inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#47617A]">
+                          <input type="checkbox" checked={selectedPaths.includes(asset.relative_local_path)} onChange={() => toggleSelected(asset)} className="h-4 w-4 accent-[#0D9488]" /> Select
+                        </label>
                         <div className="font-mono text-[#0A2540] truncate" title={asset.relative_local_path}>
                           {asset.relative_local_path}
                         </div>
@@ -537,6 +604,9 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
             </div>
 
             <div className="flex justify-end gap-2">
+              <button type="button" disabled={exporting} onClick={() => void handleExport([previewItem.asset.relative_local_path])} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                <Download className="h-3.5 w-3.5" /> Restore / Export
+              </button>
               <button
                 type="button"
                 onClick={() => void handleReveal(previewItem.asset.relative_local_path)}

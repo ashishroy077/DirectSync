@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 — 2026-12-23
+- Restore / export: select individual backed-up photos/videos in My photos (grid, table, or preview), select everything shown, keep date folders or flatten, and export to any folder.
+- Exports create a dated restore package with originals, `directsync-restore-manifest.json`, and `HOW TO RESTORE.txt` with iPhone/Android import steps.
+- Safe by design: atomic `.part` copies, size checked, existing files renamed instead of overwritten, paths outside the backup refused, original backup untouched.
+- Honest iPhone behaviour: iOS ignores files merely copied into DCIM, so the package is imported via Windows Photos or Finder/Apple Devices rather than a fake direct-to-Photos write.
+
 ## 0.8.1 — 2026-12-23
 - Home screen back to the mockup: device card, Save to, Skip screenshots, Separate folder, one big **Back Up Now** — nothing else up front. More options and Details stay collapsed.
 - Moved off home into **Settings**: Check for updates, Family phones, Automatic backup / health / duplicates / safe-to-delete, and Encryption. No update check card on the home screen.

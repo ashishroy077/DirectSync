@@ -3,6 +3,7 @@ import type {
   BackedUpAsset,
   DiskSpaceStatus,
   EnvironmentDiagnostics,
+  ExportReport,
   FirewallStatus,
   FolderPattern,
   PreferredPlatform,
@@ -650,4 +651,24 @@ export function formatBytes(bytes: number): string {
   const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const val = bytes / Math.pow(1024, idx);
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+export async function exportAssets(params: {
+  destPath: string;
+  relativePaths: string[];
+  exportPath: string;
+  preserveStructure: boolean;
+}): Promise<ExportReport> {
+  if (!isTauriRuntime()) {
+    return {
+      exportedFiles: params.relativePaths.length,
+      failedFiles: 0,
+      exportedBytes: 2450000 * params.relativePaths.length,
+      exportPath: `${params.exportPath}\\DirectSync Restore (preview)`,
+      manifestPath: `${params.exportPath}\\DirectSync Restore (preview)\\directsync-restore-manifest.json`,
+      failures: [],
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<ExportReport>("export_assets", params);
 }

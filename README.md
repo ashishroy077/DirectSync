@@ -8,16 +8,24 @@ Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desk
 
 ## Screenshots
 
-New in 0.8.1: clean mockup home screen again — updates, family phones, automatic-backup/health cards and encryption now live in Settings, not on Back up. 0.8.0 added encryption (AES-256 locked backup index / file export, password never stored) and localisation — English, हिन्दी, Español, Deutsch, Français, العربية (RTL), remembered between launches.
+New in 1.0.0: restore / export. In **My photos**, tick individual photos/videos (or select everything shown), keep date folders or flatten them, and export a dated restore package with a manifest and plain-English phone-import instructions. Copies are atomic, existing files are never overwritten, and your original backup is unchanged.
 
 ### Back up — your phone, one big button 
 ![DirectSync backup screen](docs/screenshots/backup.svg)
 
-### My photos — everything already on this PC
+### My photos — browse, select, restore / export
 ![DirectSync library screen](docs/screenshots/my-photos.svg)
 
 ### Send over Wi-Fi — no cable needed
 ![DirectSync Wi-Fi sync screen](docs/screenshots/wifi-sync.svg)
+
+## Restore / export
+
+Open **My photos**, tick the items you want, then press **Restore / Export** and choose a destination folder. DirectSync creates `DirectSync Restore YYYY-MM-DD HHMMSS` containing the selected originals, `directsync-restore-manifest.json`, and `HOW TO RESTORE.txt`.
+
+- iPhone: import the package using Windows Photos or Finder/Apple Devices. iOS does not add files to Photos when they are merely copied into DCIM, so DirectSync does not pretend a direct DCIM write is a restore.
+- Android: connect in File Transfer mode and copy the package contents into `DCIM` or `Pictures`, or import with your gallery app.
+- Existing destination files are renamed, never overwritten; interrupted copies leave no half-written final file.
 
 ## Workspace Layout
 

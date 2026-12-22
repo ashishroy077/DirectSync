@@ -1137,6 +1137,74 @@ fn reveal_in_explorer(dest_path: String, relative_local_path: String) -> Result<
     }
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportReport {
+    pub exported_files: usize,
+    pub failed_files: usize,
+    pub exported_bytes: u64,
+    pub export_path: String,
+    pub manifest_path: String,
+    pub failures: Vec<String>,
+}
+
+fn unique_export_path(path: &Path) -> PathBuf {
+    if !path.exists() { return path.to_path_buf(); }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let ext = path.extension().and_then(|s| s.to_str());
+    for n in 1..10000 {
+        let name = match ext { Some(e) => format!("{stem} ({n}).{e}"), None => format!("{stem} ({n})") };
+        let candidate = parent.join(name);
+        if !candidate.exists() { return candidate; }
+    }
+    parent.join(format!("{stem} (copy)"))
+}
+
+/// Restore/export selected backed-up files to a folder the user chooses.
+/// Copies are atomic (.part then rename), never overwrite an existing file,
+/// and a manifest + plain-English phone-import instructions are written
+/// alongside. Directly writing into an iPhone photo library is not offered:
+/// iOS does not import files dropped into DCIM via AFC, so pretending to
+/// "restore to iPhone" would silently fail. The export folder is the
+/// restore package for Photos/Finder (iPhone) or DCIM/File Transfer (Android).
+#[tauri::command]
+fn export_assets(dest_path: String, relative_paths: Vec<String>, export_path: String, preserve_structure: bool) -> Result<ExportReport, String> {
+    if relative_paths.is_empty() { return Err("Select at least one photo or video to export.".into()); }
+    let base = std::fs::canonicalize(&dest_path).map_err(|e| format!("Backup folder not found: {e}"))?;
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
+    let package = PathBuf::from(&export_path).join(format!("DirectSync Restore {stamp}"));
+    std::fs::create_dir_all(&package).map_err(|e| e.to_string())?;
+    let mut exported = 0usize; let mut bytes = 0u64; let mut failures = Vec::new(); let mut entries = Vec::new();
+    for rel in &relative_paths {
+        let result = (|| -> Result<(u64, PathBuf), String> {
+            let source = std::fs::canonicalize(base.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
+            if !source.starts_with(&base) || !source.is_file() { return Err(format!("{rel}: outside backup folder")); }
+            let wanted = if preserve_structure { package.join(rel) } else { package.join(source.file_name().ok_or("missing file name")?) };
+            if let Some(parent) = wanted.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let target = unique_export_path(&wanted);
+            let part = target.with_extension(format!("{}.part", target.extension().and_then(|s| s.to_str()).unwrap_or("file")));
+            let copied = std::fs::copy(&source, &part).map_err(|e| e.to_string())?;
+            if copied != std::fs::metadata(&source).map_err(|e| e.to_string())?.len() {
+                let _ = std::fs::remove_file(&part);
+                return Err(format!("{rel}: copy size mismatch"));
+            }
+            std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
+            Ok((copied, target))
+        })();
+        match result {
+            Ok((copied, target)) => { exported += 1; bytes += copied; entries.push(serde_json::json!({"source": rel, "exported": target.strip_prefix(&package).unwrap_or(&target).to_string_lossy(), "bytes": copied})); }
+            Err(e) => failures.push(e),
+        }
+    }
+    let manifest = package.join("directsync-restore-manifest.json");
+    let manifest_body = serde_json::json!({"app":"DirectSync","version":"1.0.0","createdAt":chrono::Local::now().to_rfc3339(),"backupFolder":dest_path,"exportedFiles":exported,"exportedBytes":bytes,"files":entries,"failures":failures});
+    std::fs::write(&manifest, serde_json::to_string_pretty(&manifest_body).unwrap_or_default()).map_err(|e| e.to_string())?;
+    std::fs::write(package.join("HOW TO RESTORE.txt"), "DirectSync restore package\n\nYour original backup was not changed and nothing was overwritten.\n\niPhone: open this folder on your PC, then import the photos/videos with the Windows Photos app or Finder/Apple Devices. iOS does not add files to Photos when they are merely copied into DCIM, so use Import.\n\nAndroid: connect the phone in File Transfer mode and copy these files into DCIM or Pictures, or import them with your gallery app.\n\nKeep directsync-restore-manifest.json with the export; it lists every copied file and its size.\n").map_err(|e| e.to_string())?;
+    Ok(ExportReport { exported_files: exported, failed_files: failures.len(), exported_bytes: bytes, export_path: package.to_string_lossy().to_string(), manifest_path: manifest.to_string_lossy().to_string(), failures })
+}
+
 #[tauri::command]
 fn requeue_broken_assets(dest_path: String, relative_paths: Vec<String>) -> Result<usize, String> {
     let dest = PathBuf::from(&dest_path);
@@ -1791,6 +1859,7 @@ pub fn run() {
             get_sync_history,
             list_backed_up_assets,
             reveal_in_explorer,
+            export_assets,
             start_wifi_receiver,
             rotate_wifi_token,
             stop_wifi_receiver,
