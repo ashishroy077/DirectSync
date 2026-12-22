@@ -96,32 +96,32 @@ type ActiveTab = "backup" | "library" | "wifi" | "verify" | "history" | "setting
 
 const PAGE_META: Record<ActiveTab, { title: string; subtitle: string }> = {
   backup: {
-    title: "Backup & Scan",
-    subtitle: "Deterministic USB media discovery, atomic .part staging, and incremental delta backup.",
+    title: "Back up your phone photos",
+    subtitle: "Plug in your phone, pick a folder, press Back Up. No cloud, no subscription.",
   },
   library: {
-    title: "Backed-Up Library",
-    subtitle: "Search verified photos, RAWs, Motion Photos, and videos stored on disk.",
+    title: "My photos",
+    subtitle: "Everything already backed up on this PC.",
   },
   wifi: {
-    title: "Wi-Fi Drop",
-    subtitle: "Scan QR code or drop entire folders from iPhone Safari, Shortcuts, or Android Chrome.",
+    title: "Send over Wi-Fi",
+    subtitle: "No cable? Scan the QR code with your phone and send photos over your home Wi-Fi.",
   },
   verify: {
-    title: "Verify Integrity",
-    subtitle: "Cryptographic BLAKE3 audit across committed destination files and SQLite records.",
+    title: "Check my backup",
+    subtitle: "Make sure every backed-up photo is complete and undamaged.",
   },
   history: {
-    title: "Session History",
-    subtitle: "Complete local audit log of USB and Wi-Fi backup runs across iOS and Android.",
+    title: "History",
+    subtitle: "Every backup you have run, newest first.",
   },
   settings: {
-    title: "Settings & Hardware",
-    subtitle: "Configure destination routing, device profiles, automation, and USB diagnostics.",
+    title: "Settings",
+    subtitle: "Folders, automatic backup, and phone connection help.",
   },
   about: {
     title: "About DirectSync",
-    subtitle: "Architecture overview, runtime versions, and zero-bloat transport specifications.",
+    subtitle: "Your photos, on your PC. No cloud, no subscription.",
   },
 };
 
@@ -134,6 +134,28 @@ function sanitizeFolderSegment(name: string): string {
     .trim()
     .replace(/[. ]+$/, "");
   return cleaned || "Device";
+}
+
+
+// Apple product_type (e.g. "iPhone16,1") -> marketing model name
+const APPLE_MODELS: Record<string, string> = {
+  "iPhone10,3": "iPhone X", "iPhone10,6": "iPhone X",
+  "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max", "iPhone11,6": "iPhone XS Max", "iPhone11,8": "iPhone XR",
+  "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE (2nd gen)",
+  "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12", "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+  "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max", "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
+  "iPhone14,6": "iPhone SE (3rd gen)", "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+  "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+  "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+  "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+  "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,5": "iPhone 16e",
+  "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
+};
+export function deviceModelName(dev: RemoteDeviceInfo | null): string | null {
+  if (!dev) return null;
+  if (dev.product_type && APPLE_MODELS[dev.product_type]) return APPLE_MODELS[dev.product_type];
+  if (dev.platform === "ANDROID") return dev.display_name || null; // Android reports model as name
+  return dev.product_type ?? null;
 }
 
 export function App() {
@@ -1024,11 +1046,11 @@ export function App() {
     : androidReady && iosReady
     ? "iOS + Android Ready"
     : (diagnostics?.android.ready_device_count ?? 0) > 0
-    ? "Android MTP Ready"
+    ? `${deviceModelName(connectedDevice) ?? "Android phone"} connected`
     : adbCount > 0
-    ? "Android ADB Ready"
+    ? `${deviceModelName(connectedDevice) ?? "Android phone"} connected`
     : iosReady
-    ? "iPhone USB Ready"
+    ? `${deviceModelName(connectedDevice) ?? "iPhone"} connected`
     : "Waiting for USB";
 
   const showAndroidControls =
@@ -1038,10 +1060,23 @@ export function App() {
     (diagnostics?.android?.mtp_device_count ?? 0) > 0 ||
     adbCount > 0;
 
+  // Desktop keyboard shortcuts: Ctrl+1..7 switch screens
+  useEffect(() => {
+    const tabs: ActiveTab[] = ["backup", "library", "wifi", "verify", "history", "settings", "about"];
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key >= "1" && e.key <= "7") {
+        e.preventDefault();
+        setTab(tabs[Number(e.key) - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#18181B] flex flex-col lg:flex-row">
+    <div className="h-screen w-screen overflow-hidden bg-[#F3F7FA] text-[#0A2540] flex flex-row">
       {/* Left Navigation Rail */}
-      <aside className="w-full lg:w-68 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E4E1DB] bg-white px-4 py-5 flex flex-col justify-between gap-6">
+      <aside className="w-64 shrink-0 h-full overflow-y-auto border-r border-[#D7E3EC] bg-[#0A2540] px-4 py-5 flex flex-col justify-between gap-6 [&_*]:!border-white/10">
         <div className="space-y-6">
           {/* Brand Header */}
           <div className="flex items-center justify-between px-1.5">
@@ -1049,20 +1084,20 @@ export function App() {
               <img
                 src="/app-icon.png"
                 alt="DirectSync"
-                className="h-10 w-10 rounded-xl border border-[#E4E1DB] bg-[#FAF9F6] object-contain p-0.5 shadow-xs"
+                className="h-10 w-10 rounded-xl border border-[#D7E3EC] bg-[#F3F7FA] object-contain p-0.5 shadow-xs"
               />
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base font-bold tracking-tight text-[#18181B]">DirectSync</h1>
-                  <span className="rounded-md bg-[#FAF9F6] border border-[#E4E1DB] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#57534E]">
-                    0.3.0
+                  <h1 className="text-base font-bold tracking-tight text-[#0A2540]">DirectSync</h1>
+                  <span className="rounded-md bg-[#F3F7FA] border border-[#D7E3EC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#47617A]">
+                    0.4.0
                   </span>
                 </div>
-                <p className="text-[11px] text-[#57534E]">iOS &amp; Android Photo Backup</p>
+                <p className="text-[11px] text-[#47617A]">iOS &amp; Android Photo Backup</p>
               </div>
             </div>
             {!isTauriRuntime() && (
-              <span className="rounded-full bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#FAF9F6]">
+              <span className="rounded-full bg-[#0A2540] px-2 py-0.5 text-[10px] font-medium text-[#F3F7FA]">
                 Web
               </span>
             )}
@@ -1071,17 +1106,17 @@ export function App() {
           {/* Primary Workspace Nav */}
           <div className="space-y-4">
             <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#A8A29E]">
+              <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#7A93A8]">
                 Workspace
               </div>
               <nav className="space-y-1">
                 {(
                   [
-                    { id: "backup", label: "Backup & Scan", icon: ScanSearch },
-                    { id: "library", label: "Backed-Up Library", icon: Images },
-                    { id: "wifi", label: "Wi-Fi Drop", icon: Wifi, badge: wifiStatus?.running ? "Live" : undefined },
-                    { id: "verify", label: "Verify Integrity", icon: ShieldCheck },
-                    { id: "history", label: "Session History", icon: History },
+                    { id: "backup", label: "Back up", icon: ScanSearch },
+                    { id: "library", label: "My photos", icon: Images },
+                    { id: "wifi", label: "Send over Wi-Fi", icon: Wifi, badge: wifiStatus?.running ? "Live" : undefined },
+                    { id: "verify", label: "Check backup", icon: ShieldCheck },
+                    { id: "history", label: "History", icon: History },
                   ] as const
                 ).map((item) => {
                   const Icon = item.icon;
@@ -1093,16 +1128,16 @@ export function App() {
                       onClick={() => setTab(item.id)}
                       className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                         active
-                          ? "bg-[#18181B] text-[#FAF9F6] shadow-xs"
-                          : "text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#18181B]"
+                          ? "bg-[#0A2540] text-[#F3F7FA] shadow-xs"
+                          : "text-[#47617A] hover:bg-[#F3F7FA] hover:text-[#0A2540]"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Icon className={`h-4 w-4 ${active ? "text-[#E11D48]" : ""}`} />
+                        <Icon className={`h-4 w-4 ${active ? "text-[#0D9488]" : ""}`} />
                         <span>{item.label}</span>
                       </span>
                       {"badge" in item && item.badge && (
-                        <span className="rounded-full bg-[#E11D48] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                        <span className="rounded-full bg-[#0D9488] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
                           {item.badge}
                         </span>
                       )}
@@ -1113,7 +1148,7 @@ export function App() {
             </div>
 
             <div>
-              <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#A8A29E]">
+              <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#7A93A8]">
                 System
               </div>
               <nav className="space-y-1">
@@ -1122,23 +1157,23 @@ export function App() {
                   onClick={() => setTab("settings")}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                     tab === "settings"
-                      ? "bg-[#18181B] text-[#FAF9F6] shadow-xs"
-                      : "text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#18181B]"
+                      ? "bg-[#0A2540] text-[#F3F7FA] shadow-xs"
+                      : "text-[#47617A] hover:bg-[#F3F7FA] hover:text-[#0A2540]"
                   }`}
                 >
-                  <Settings className={`h-4 w-4 ${tab === "settings" ? "text-[#E11D48]" : ""}`} />
-                  <span>Settings &amp; Hardware</span>
+                  <Settings className={`h-4 w-4 ${tab === "settings" ? "text-[#0D9488]" : ""}`} />
+                  <span>Settings</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("about")}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                     tab === "about"
-                      ? "bg-[#18181B] text-[#FAF9F6] shadow-xs"
-                      : "text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#18181B]"
+                      ? "bg-[#0A2540] text-[#F3F7FA] shadow-xs"
+                      : "text-[#47617A] hover:bg-[#F3F7FA] hover:text-[#0A2540]"
                   }`}
                 >
-                  <Info className={`h-4 w-4 ${tab === "about" ? "text-[#E11D48]" : ""}`} />
+                  <Info className={`h-4 w-4 ${tab === "about" ? "text-[#0D9488]" : ""}`} />
                   <span>About DirectSync</span>
                 </button>
               </nav>
@@ -1147,17 +1182,17 @@ export function App() {
         </div>
 
         {/* Bottom Connected Device & Quick Utility Dock */}
-        <div className="space-y-3 pt-3 border-t border-[#E4E1DB]">
-          <div className="rounded-xl border border-[#E4E1DB] bg-[#FAF9F6] p-3 space-y-2">
+        <div className="space-y-3 pt-3 border-t border-[#D7E3EC]">
+          <div className="rounded-xl border border-[#D7E3EC] bg-[#F3F7FA] p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[11px] font-semibold text-[#18181B]">
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-[#0A2540]">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     androidChargingOnly
-                      ? "bg-[#E11D48] animate-pulse"
+                      ? "bg-[#0D9488] animate-pulse"
                       : anyHardwareReady
                       ? "bg-emerald-500"
-                      : "bg-[#A8A29E]"
+                      : "bg-[#7A93A8]"
                   }`}
                 />
                 <span>{hardwareStatusText}</span>
@@ -1166,7 +1201,7 @@ export function App() {
                 type="button"
                 onClick={() => void refreshDiagnostics()}
                 disabled={diagLoading}
-                className="rounded-md p-1 text-[#57534E] hover:bg-white hover:text-[#18181B] transition"
+                className="rounded-md p-1 text-[#47617A] hover:bg-white hover:text-[#0A2540] transition"
                 title="Refresh USB device status"
               >
                 <RefreshCw className={`h-3 w-3 ${diagLoading ? "animate-spin" : ""}`} />
@@ -1174,15 +1209,13 @@ export function App() {
             </div>
 
             {connectedDevice ? (
-              <div className="rounded-lg border border-[#E4E1DB] bg-white px-2.5 py-1.5 text-[11px]">
-                <div className="font-semibold text-[#18181B] truncate">
+              <div className="rounded-lg border border-[#D7E3EC] bg-white px-2.5 py-1.5 text-[11px]">
+                <div className="font-semibold text-[#0A2540] truncate">
                   {connectedDevice.display_name}
                 </div>
-                <div className="font-mono text-[10px] text-[#57534E] truncate">
+                <div className="font-mono text-[10px] text-[#47617A] truncate">
                   {[
-                    connectedDevice.platform === "ANDROID"
-                      ? "Android MTP"
-                      : connectedDevice.product_type,
+                    deviceModelName(connectedDevice),
                     connectedDevice.product_version
                       ? connectedDevice.platform === "IOS"
                         ? `iOS ${connectedDevice.product_version}`
@@ -1194,7 +1227,7 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div className="text-[11px] text-[#57534E] leading-snug">
+              <div className="text-[11px] text-[#47617A] leading-snug">
                 {androidChargingOnly
                   ? "Phone in Charging Only mode. Tap File transfer."
                   : "Plug in an iPhone or Android phone via USB, or open Wi-Fi Drop."}
@@ -1206,22 +1239,22 @@ export function App() {
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              className="rounded-xl border border-[#E4E1DB] bg-white p-2 text-[#57534E] hover:text-[#18181B] transition"
+              className="rounded-xl border border-[#D7E3EC] bg-white p-2 text-[#47617A] hover:text-[#0A2540] transition"
               title={`Switch to ${theme === "light" ? "Dark" : "Light"} Theme`}
               aria-label="Toggle Theme"
             >
-              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-[#E11D48]" />}
+              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-[#0D9488]" />}
             </button>
             <button
               type="button"
               onClick={() => setTab("settings")}
               className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
                 tab === "settings"
-                  ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
-                  : "border-[#E4E1DB] bg-[#FAF9F6] text-[#18181B] hover:bg-[#F2EFE9]"
+                  ? "border-[#0A2540] bg-[#0A2540] text-[#F3F7FA]"
+                  : "border-[#D7E3EC] bg-[#F3F7FA] text-[#0A2540] hover:bg-[#E6EFF5]"
               }`}
             >
-              <Settings className="h-3.5 w-3.5 text-[#E11D48]" />
+              <Settings className="h-3.5 w-3.5 text-[#0D9488]" />
               Settings
             </button>
             <button
@@ -1229,11 +1262,11 @@ export function App() {
               onClick={() => setTab("about")}
               className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
                 tab === "about"
-                  ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
-                  : "border-[#E4E1DB] bg-[#FAF9F6] text-[#18181B] hover:bg-[#F2EFE9]"
+                  ? "border-[#0A2540] bg-[#0A2540] text-[#F3F7FA]"
+                  : "border-[#D7E3EC] bg-[#F3F7FA] text-[#0A2540] hover:bg-[#E6EFF5]"
               }`}
             >
-              <Info className="h-3.5 w-3.5 text-[#57534E]" />
+              <Info className="h-3.5 w-3.5 text-[#47617A]" />
               About
             </button>
           </div>
@@ -1241,19 +1274,19 @@ export function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {/* Top Utility Header */}
-        <header className="sticky top-0 z-10 border-b border-[#E4E1DB] bg-[#FAF9F6]/90 backdrop-blur-md px-6 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <header className="shrink-0 z-10 border-b border-[#D7E3EC] bg-[#F3F7FA]/90 backdrop-blur-md px-6 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h2 className="text-base font-bold tracking-tight text-[#18181B]">
+            <h2 className="text-base font-bold tracking-tight text-[#0A2540]">
               {PAGE_META[tab].title}
             </h2>
-            <p className="text-xs text-[#57534E] truncate">{PAGE_META[tab].subtitle}</p>
+            <p className="text-xs text-[#47617A] truncate">{PAGE_META[tab].subtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* USB / Platform Selector Segmented Control */}
-            <div className="inline-flex items-center rounded-xl border border-[#E4E1DB] bg-white p-0.5 shadow-xs">
+            <div className="inline-flex items-center rounded-xl border border-[#D7E3EC] bg-white p-0.5 shadow-xs">
               {(
                 [
                   { id: "auto", label: "Auto USB" },
@@ -1272,8 +1305,8 @@ export function App() {
                     }}
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                       selected
-                        ? "bg-[#18181B] text-[#FAF9F6]"
-                        : "text-[#57534E] hover:text-[#18181B]"
+                        ? "bg-[#0A2540] text-[#F3F7FA]"
+                        : "text-[#47617A] hover:text-[#0A2540]"
                     }`}
                   >
                     {opt.label}
@@ -1285,8 +1318,8 @@ export function App() {
                 onClick={() => setTab("wifi")}
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                   tab === "wifi"
-                    ? "bg-[#E11D48] text-white"
-                    : "text-[#57534E] hover:text-[#18181B]"
+                    ? "bg-[#0D9488] text-white"
+                    : "text-[#47617A] hover:text-[#0A2540]"
                 }`}
               >
                 Wi-Fi
@@ -1296,21 +1329,21 @@ export function App() {
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              className="rounded-xl border border-[#E4E1DB] bg-white p-2 text-[#57534E] hover:text-[#18181B] transition"
+              className="rounded-xl border border-[#D7E3EC] bg-white p-2 text-[#47617A] hover:text-[#0A2540] transition"
               title={`Switch to ${theme === "light" ? "Dark" : "Light"} Theme`}
               aria-label="Toggle Theme"
             >
-              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-[#E11D48]" />}
+              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-[#0D9488]" />}
             </button>
             <button
               type="button"
               onClick={() => setTab("settings")}
               className={`rounded-xl border p-2 transition ${
                 tab === "settings"
-                  ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
-                  : "border-[#E4E1DB] bg-white text-[#57534E] hover:text-[#18181B]"
+                  ? "border-[#0A2540] bg-[#0A2540] text-[#F3F7FA]"
+                  : "border-[#D7E3EC] bg-white text-[#47617A] hover:text-[#0A2540]"
               }`}
-              title="Settings & Hardware"
+              title="Settings"
               aria-label="Open Settings"
             >
               <Sliders className="h-4 w-4" />
@@ -1320,10 +1353,10 @@ export function App() {
               onClick={() => setTab("about")}
               className={`rounded-xl border p-2 transition ${
                 tab === "about"
-                  ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
-                  : "border-[#E4E1DB] bg-white text-[#57534E] hover:text-[#18181B]"
+                  ? "border-[#0A2540] bg-[#0A2540] text-[#F3F7FA]"
+                  : "border-[#D7E3EC] bg-white text-[#47617A] hover:text-[#0A2540]"
               }`}
-              title="About DirectSync v0.3.0"
+              title="About DirectSync v0.4.0"
               aria-label="About DirectSync"
             >
               <Info className="h-4 w-4" />
@@ -1332,22 +1365,33 @@ export function App() {
         </header>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 p-6 space-y-5 overflow-y-auto">
+        <main className="flex-1 min-h-0 p-6 space-y-5 overflow-y-auto">
           {tab === "backup" && (
             <>
+              {/* First-run steps + backup health */}
+              <section className="rounded-2xl border border-[#D7E3EC] bg-white p-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-[#47617A]">
+                <span><b className="text-[#0D9488]">1</b> Plug in your phone</span>
+                <span><b className="text-[#0D9488]">2</b> Choose where photos go</span>
+                <span><b className="text-[#0D9488]">3</b> Press <b className="text-[#0A2540]">Back Up Now</b></span>
+                <span className="ml-auto">
+                  {history[0]
+                    ? <>Last backup: <b className="text-[#0A2540]">{new Date(history[0].completed_at ?? history[0].started_at).toLocaleDateString()}</b> · {history[0].files_transferred} photos copied{history[0].files_failed ? <> · <button type="button" className="font-semibold text-[#0D9488] hover:underline" onClick={() => setTab("history")}>{history[0].files_failed} failed — view</button></> : " · all good ✓"}</>
+                    : "No backup yet — your first one takes a few minutes."}
+                </span>
+              </section>
               {/* Hero Command Bar */}
-              <section className="rounded-2xl border border-[#E4E1DB] bg-white p-5 space-y-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
+              <section className="rounded-2xl border border-[#D7E3EC] bg-white p-5 space-y-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
                 <div className="space-y-1.5">
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <label className="block text-xs font-semibold text-[#18181B]">
-                          Backup Destination Root
+                        <label className="block text-xs font-semibold text-[#0A2540]">
+                          Save photos to
                         </label>
                         {diskSpace && (
                           <span
                             className={`inline-flex items-center gap-1 text-[11px] font-mono tabular-nums ${
-                              insufficientSpace ? "font-semibold text-[#E11D48]" : "text-[#57534E]"
+                              insufficientSpace ? "font-semibold text-[#0D9488]" : "text-[#47617A]"
                             }`}
                           >
                             <HardDrive className="h-3 w-3" />
@@ -1361,23 +1405,23 @@ export function App() {
                           value={destPath}
                           spellCheck={false}
                           onChange={(e) => setDestPath(e.target.value)}
-                          className="w-full min-w-0 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                          className="w-full min-w-0 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3.5 py-2 text-xs font-mono text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => void handleBrowse()}
-                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3.5 py-2 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5] transition whitespace-nowrap"
                         >
-                          <FolderOpen className="h-3.5 w-3.5 text-[#57534E]" />
+                          <FolderOpen className="h-3.5 w-3.5 text-[#47617A]" />
                           Browse
                         </button>
                         <button
                           type="button"
                           onClick={() => void openBackupFolder(effectiveDestPath).catch((e) => pushLog("error", String(e)))}
-                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-2 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5] transition whitespace-nowrap"
                           title="Open backup folder in File Explorer"
                         >
-                          <ExternalLink className="h-3.5 w-3.5 text-[#57534E]" />
+                          <ExternalLink className="h-3.5 w-3.5 text-[#47617A]" />
                           Open
                         </button>
                       </div>
@@ -1388,14 +1432,14 @@ export function App() {
                         type="button"
                         onClick={() => void handleScan()}
                         disabled={scanning || syncing}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A2540] px-4 py-2 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C] transition disabled:opacity-50 whitespace-nowrap"
                       >
                         <ScanSearch className="h-3.5 w-3.5" />
                         {scanning
                           ? scanProgress
                             ? `Scanning (${scanProgress.discovered_files})...`
                             : "Scanning..."
-                          : "Scan"}
+                          : "Check phone"}
                       </button>
                       {syncing ? (
                         <>
@@ -1403,18 +1447,18 @@ export function App() {
                             type="button"
                             onClick={() => void handlePauseSync()}
                             disabled={pausing || cancelling}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2EFE9] transition disabled:opacity-50 whitespace-nowrap"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-4 py-2 text-xs font-semibold text-[#0A2540] hover:bg-[#E6EFF5] transition disabled:opacity-50 whitespace-nowrap"
                           >
-                            <Pause className="h-3.5 w-3.5 text-[#E11D48]" />
+                            <Pause className="h-3.5 w-3.5 text-[#0D9488]" />
                             {pausing ? "Pausing..." : "Pause"}
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleCancelSync()}
                             disabled={cancelling}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A2540] px-4 py-2 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C] transition disabled:opacity-50 whitespace-nowrap"
                           >
-                            <Square className="h-3.5 w-3.5 text-[#E11D48]" />
+                            <Square className="h-3.5 w-3.5 text-[#0D9488]" />
                             {cancelling ? "Stopping..." : "Cancel"}
                           </button>
                         </>
@@ -1423,9 +1467,9 @@ export function App() {
                           type="button"
                           onClick={() => void handleCancelSync()}
                           disabled={cancelling}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-5 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50 whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A2540] px-5 py-2 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C] transition disabled:opacity-50 whitespace-nowrap"
                         >
-                          <Square className="h-3.5 w-3.5 text-[#E11D48]" />
+                          <Square className="h-3.5 w-3.5 text-[#0D9488]" />
                           {cancelling ? "Stopping..." : "Cancel"}
                         </button>
                       ) : pausedBackup ? (
@@ -1433,7 +1477,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => void handleResumeSync()}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-5 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-6 py-3 text-sm font-bold text-white hover:bg-[#0F766E] transition shadow-xs whitespace-nowrap"
                           >
                             <Play className="h-3.5 w-3.5" />
                             Resume
@@ -1441,10 +1485,10 @@ export function App() {
                           <button
                             type="button"
                             onClick={handleDiscardPause}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3.5 py-2 text-xs font-semibold text-[#0A2540] hover:bg-[#E6EFF5] transition whitespace-nowrap"
                             title="Discard paused backup state"
                           >
-                            <X className="h-3.5 w-3.5 text-[#57534E]" />
+                            <X className="h-3.5 w-3.5 text-[#47617A]" />
                             Discard
                           </button>
                         </>
@@ -1452,30 +1496,30 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => void handleSync()}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-5 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-6 py-3 text-sm font-bold text-white hover:bg-[#0F766E] transition shadow-xs whitespace-nowrap"
                         >
-                          <Play className="h-3.5 w-3.5" />
-                          Sync
+                          <Play className="h-4 w-4" />
+                          Back Up Now
                         </button>
                       )}
                     </div>
                   </div>
 
                   {useDeviceSubfolder && (
-                    <div className="text-[11px] text-[#57534E] truncate">
+                    <div className="text-[11px] text-[#47617A] truncate">
                       {connectedDevice ? (
                         <>
-                          Auto device folder:{" "}
-                          <code className="font-mono font-medium text-[#18181B]">
+                          Photos will go to:{" "}
+                          <code className="font-mono font-medium text-[#0A2540]">
                             {effectiveDestPath}
                           </code>
                         </>
                       ) : (
                         <>
                           Automatically creates a{" "}
-                          <code className="font-mono text-[#18181B]">&lt;Device Name&gt;</code>{" "}
+                          <code className="font-mono text-[#0A2540]">&lt;Device Name&gt;</code>{" "}
                           subfolder inside{" "}
-                          <code className="font-mono text-[#18181B]">{destPath}</code> when a phone
+                          <code className="font-mono text-[#0A2540]">{destPath}</code> when a phone
                           connects.
                         </>
                       )}
@@ -1483,16 +1527,18 @@ export function App() {
                   )}
                 </div>
 
-                {/* Quick Rules & Format Bar */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-1 border-t border-[#E4E1DB]/70">
+                {/* More options (technical controls tucked away) */}
+                <details className="pt-1 border-t border-[#D7E3EC]/70">
+                  <summary className="cursor-pointer text-xs font-semibold text-[#47617A] hover:text-[#0A2540] py-1">More options</summary>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-2">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#57534E] mb-1">
-                      Folder Layout
+                    <label className="block text-[11px] font-medium text-[#47617A] mb-1">
+                      Organise photos by
                     </label>
                     <select
                       value={folderPattern}
                       onChange={(e) => setFolderPattern(e.target.value as FolderPattern)}
-                      className="w-full rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      className="w-full rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                     >
                       <option value="YYYY/MM - Month/DD">YYYY/MM - Month/DD</option>
                       <option value="YYYY/YYYY-MM-DD">YYYY/YYYY-MM-DD</option>
@@ -1501,13 +1547,13 @@ export function App() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#57534E] mb-1">
-                      HEIC / MOV Mode
+                    <label className="block text-[11px] font-medium text-[#47617A] mb-1">
+                      iPhone photo format
                     </label>
                     <select
                       value={transcodeMode}
                       onChange={(e) => setTranscodeMode(e.target.value as TranscodeMode)}
-                      className="w-full rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      className="w-full rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                     >
                       <option value="KEEP_ORIGINAL">Keep Original</option>
                       <option value="DUAL_KEEP">Dual-Keep</option>
@@ -1516,21 +1562,21 @@ export function App() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#57534E] mb-1">
-                      Capture Date Cutoff
+                    <label className="block text-[11px] font-medium text-[#47617A] mb-1">
+                      Only photos taken after
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input
                         type="date"
                         value={afterDate}
                         onChange={(e) => setAfterDate(e.target.value)}
-                        className="w-full rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="w-full rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                       />
                       {afterDate && (
                         <button
                           type="button"
                           onClick={() => setAfterDate("")}
-                          className="text-[11px] font-semibold text-[#E11D48] hover:underline shrink-0"
+                          className="text-[11px] font-semibold text-[#0D9488] hover:underline shrink-0"
                         >
                           Clear
                         </button>
@@ -1540,42 +1586,42 @@ export function App() {
 
                   <div className="flex flex-col justify-end gap-1.5">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[#18181B] cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-[#0A2540] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={excludeScreenshots}
                           onChange={(e) => setExcludeScreenshots(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-[#E11D48]"
+                          className="h-3.5 w-3.5 accent-[#0D9488]"
                         />
-                        <span>Skip Screenshots</span>
+                        <span>Skip screenshots</span>
                       </label>
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[#18181B] cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-[#0A2540] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={forceFull}
                           onChange={(e) => setForceFull(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-[#E11D48]"
+                          className="h-3.5 w-3.5 accent-[#0D9488]"
                         />
-                        <span>Full Re-Backup</span>
+                        <span>Copy everything again</span>
                       </label>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <label
-                        className="inline-flex items-center gap-1.5 text-xs text-[#18181B] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 text-xs text-[#0A2540] cursor-pointer"
                         title="Extract Pixel/Samsung Motion Photo .mp4 clips"
                       >
                         <input
                           type="checkbox"
                           checked={extractMotionPhotos}
                           onChange={(e) => setExtractMotionPhotos(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-[#E11D48]"
+                          className="h-3.5 w-3.5 accent-[#0D9488]"
                         />
                         <span>Motion Photos (.mp4)</span>
                       </label>
                       <button
                         type="button"
                         onClick={() => setTab("settings")}
-                        className="text-[11px] font-semibold text-[#57534E] hover:text-[#18181B] underline underline-offset-2"
+                        className="text-[11px] font-semibold text-[#47617A] hover:text-[#0A2540] underline underline-offset-2"
                       >
                         All Settings
                       </button>
@@ -1584,8 +1630,8 @@ export function App() {
                 </div>
 
                 {showAndroidControls && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E4E1DB]/70 text-xs">
-                    <span className="text-[#57534E] font-medium">Android Folders:</span>
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D7E3EC]/70 text-xs">
+                    <span className="text-[#47617A] font-medium">Android Folders:</span>
                     {["/DCIM", "/Pictures", "/Movies"].map((rootDir) => {
                       const active = androidRoots.includes(rootDir);
                       return (
@@ -1595,8 +1641,8 @@ export function App() {
                           onClick={() => toggleAndroidRoot(rootDir)}
                           className={`rounded-lg px-2.5 py-0.5 font-mono text-[11px] border transition ${
                             active
-                              ? "border-[#18181B] bg-[#18181B] text-[#FAF9F6]"
-                              : "border-[#D8D4CC] bg-[#FAF9F6] text-[#57534E] hover:text-[#18181B]"
+                              ? "border-[#0A2540] bg-[#0A2540] text-[#F3F7FA]"
+                              : "border-[#C3D4E2] bg-[#F3F7FA] text-[#47617A] hover:text-[#0A2540]"
                           }`}
                         >
                           {rootDir}
@@ -1605,44 +1651,45 @@ export function App() {
                     })}
                   </div>
                 )}
+                </details>
               </section>
 
-              {/* Inline Compact Hardware & Preflight Bar */}
-              <section className="rounded-2xl border border-[#E4E1DB] bg-white px-5 py-3.5 shadow-[0_1px_2px_rgba(24,24,27,0.04)] flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              {/* Inline Compact Hardware & Phone connection Bar */}
+              <section className="rounded-2xl border border-[#D7E3EC] bg-white px-5 py-3.5 shadow-[0_1px_2px_rgba(10,37,64,0.04)] flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#57534E] uppercase tracking-wider text-[11px] mr-1">
-                    <Usb className="h-3.5 w-3.5 text-[#E11D48]" />
-                    Preflight
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#47617A] uppercase tracking-wider text-[11px] mr-1">
+                    <Usb className="h-3.5 w-3.5 text-[#0D9488]" />
+                    Phone connection
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                       iosReady
-                        ? "bg-[#18181B] text-[#FAF9F6]"
-                        : "border border-[#E4E1DB] bg-[#FAF9F6] text-[#57534E]"
+                        ? "bg-[#0A2540] text-[#F3F7FA]"
+                        : "border border-[#D7E3EC] bg-[#F3F7FA] text-[#47617A]"
                     }`}
                   >
-                    <CheckCircle2 className={`h-3 w-3 ${iosReady ? "text-[#E11D48]" : "text-[#A8A29E]"}`} />
-                    iPhone USB: {iosDeviceCount}
+                    <CheckCircle2 className={`h-3 w-3 ${iosReady ? "text-[#0D9488]" : "text-[#7A93A8]"}`} />
+                    {deviceModelName(connectedDevice) ?? "iPhone"}: {iosDeviceCount}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                       androidReady
-                        ? "bg-[#18181B] text-[#FAF9F6]"
+                        ? "bg-[#0A2540] text-[#F3F7FA]"
                         : androidChargingOnly
-                        ? "border border-[#E11D48]/30 bg-[#E11D48]/10 text-[#E11D48]"
-                        : "border border-[#E4E1DB] bg-[#FAF9F6] text-[#57534E]"
+                        ? "border border-[#0D9488]/30 bg-[#0D9488]/10 text-[#0D9488]"
+                        : "border border-[#D7E3EC] bg-[#F3F7FA] text-[#47617A]"
                     }`}
                   >
                     {androidChargingOnly ? (
                       <AlertTriangle className="h-3 w-3" />
                     ) : (
-                      <CheckCircle2 className={`h-3 w-3 ${androidReady ? "text-[#E11D48]" : "text-[#A8A29E]"}`} />
+                      <CheckCircle2 className={`h-3 w-3 ${androidReady ? "text-[#0D9488]" : "text-[#7A93A8]"}`} />
                     )}
                     Android: {diagnostics?.android.ready_device_count ?? 0} MTP
                     {adbCount > 0 ? ` · ${adbCount} ADB` : ""}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E1DB] bg-[#FAF9F6] px-2.5 py-0.5 text-[11px] font-medium text-[#57534E]">
-                    <Cpu className="h-3 w-3 text-[#E11D48]" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D7E3EC] bg-[#F3F7FA] px-2.5 py-0.5 text-[11px] font-medium text-[#47617A]">
+                    <Cpu className="h-3 w-3 text-[#0D9488]" />
                     ffmpeg: {diagnostics?.ffmpeg_available ? "Detected" : "Optional"}
                   </span>
                 </div>
@@ -1652,18 +1699,18 @@ export function App() {
                     type="button"
                     onClick={() => void handlePairDevice()}
                     disabled={pairingUsb || settingUpUsb}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-1.5 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5] transition disabled:opacity-50"
                   >
-                    <Link2 className="h-3.5 w-3.5 text-[#E11D48]" />
+                    <Link2 className="h-3.5 w-3.5 text-[#0D9488]" />
                     {pairingUsb ? "Pairing..." : "Pair iPhone"}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleUsbSetup()}
                     disabled={settingUpUsb || pairingUsb}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A2540] px-3 py-1.5 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C] transition disabled:opacity-50"
                   >
-                    <Wrench className="h-3.5 w-3.5 text-[#E11D48]" />
+                    <Wrench className="h-3.5 w-3.5 text-[#0D9488]" />
                     {settingUpUsb ? "Checking..." : "1-Click Setup"}
                   </button>
                 </div>
@@ -1671,29 +1718,29 @@ export function App() {
 
               {/* KPI Summary */}
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-2xl border border-[#E4E1DB] bg-white p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-                  <div className="text-xs text-[#57534E]">Total Media Found</div>
-                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#18181B]">
+                <div className="rounded-2xl border border-[#D7E3EC] bg-white p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+                  <div className="text-xs text-[#47617A]">Photos on phone</div>
+                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0A2540]">
                     {scanReport?.total_remote_files ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#E4E1DB] bg-white p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-                  <div className="text-xs text-[#57534E]">Already Backed Up</div>
-                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#18181B]">
+                <div className="rounded-2xl border border-[#D7E3EC] bg-white p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+                  <div className="text-xs text-[#47617A]">Already saved</div>
+                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0A2540]">
                     {scanReport?.skipped_files ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#E11D48]/30 bg-[#E11D48]/5 p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
+                <div className="rounded-2xl border border-[#0D9488]/30 bg-[#0D9488]/5 p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#9F1239]">Pending Queue</span>
-                    <Sparkles className="h-3.5 w-3.5 text-[#E11D48]" />
+                    <span className="text-xs font-medium text-[#0D9488]">Still to copy</span>
+                    <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
                   </div>
-                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#E11D48]">
+                  <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0D9488]">
                     {scanReport?.pending_files ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#18181B]/20 bg-[#18181B] p-4 text-[#FAF9F6] shadow-xs">
-                  <div className="text-xs text-[#A8A29E]">Queue Volume</div>
+                <div className="rounded-2xl border border-[#0A2540]/20 bg-[#0A2540] p-4 text-[#F3F7FA] shadow-xs">
+                  <div className="text-xs text-[#7A93A8]">Size still to copy</div>
                   <div className="mt-1 font-mono tabular-nums text-2xl font-bold">
                     {formatBytes(scanReport?.pending_bytes ?? 0)}
                   </div>
@@ -1702,8 +1749,8 @@ export function App() {
 
               {/* Low-disk warning */}
               {insufficientSpace && diskSpace && scanReport && (
-                <div className="flex items-center gap-3 rounded-2xl border border-[#E11D48]/40 bg-[#E11D48]/10 px-4 py-3 text-xs text-[#9F1239]">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#E11D48]" />
+                <div className="flex items-center gap-3 rounded-2xl border border-[#0D9488]/40 bg-[#0D9488]/10 px-4 py-3 text-xs text-[#9F1239]">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#0D9488]" />
                   <span>
                     <strong>Insufficient free space:</strong> Pending queue needs{" "}
                     <span className="font-mono font-semibold">
@@ -1713,33 +1760,33 @@ export function App() {
                     <span className="font-mono font-semibold">
                       {formatBytes(diskSpace.availableBytes)}
                     </span>{" "}
-                    free. Enable Capture Date Cutoff or pick another drive.
+                    free. Enable Only photos taken after or pick another drive.
                   </span>
                 </div>
               )}
 
               {/* Paused backup banner */}
               {pausedBackup && !syncing && (
-                <div className="flex flex-col gap-3 rounded-2xl border border-[#18181B]/25 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)] sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 rounded-2xl border border-[#0A2540]/25 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)] sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#18181B] text-[#FAF9F6]">
-                      <Pause className="h-4 w-4 text-[#E11D48]" />
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0A2540] text-[#F3F7FA]">
+                      <Pause className="h-4 w-4 text-[#0D9488]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#18181B]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0A2540]">
                         <span>Backup Paused — {pausedBackup.deviceName}</span>
-                        <span className="rounded-full border border-[#E4E1DB] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[10px] font-medium text-[#57534E]">
+                        <span className="rounded-full border border-[#D7E3EC] bg-[#F3F7FA] px-2 py-0.5 font-mono text-[10px] font-medium text-[#47617A]">
                           {pausedBackup.pausedAt}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#57534E]">
+                      <p className="mt-1 text-xs text-[#47617A]">
                         {anyHardwareReady
                           ? "Phone connected and ready — click Resume to continue seamlessly from saved progress."
                           : androidChargingOnly
                           ? "Android phone detected in Charging Only mode. Tap 'File transfer' on your phone, then click Resume."
                           : "Phone disconnected — safe to keep unplugged while paused. Reconnect your phone via USB and click Resume."}
                       </p>
-                      <p className="mt-1 font-mono text-[11px] text-[#57534E] truncate">
+                      <p className="mt-1 font-mono text-[11px] text-[#47617A] truncate">
                         {pausedBackup.filesTransferred} file(s) ({formatBytes(pausedBackup.bytesTransferred)}) saved before pause ·{" "}
                         {pausedBackup.request.useDeviceSubfolder
                           ? `${pausedBackup.request.destPath.replace(/[\\/]+$/, "")}\\${sanitizeFolderSegment(pausedBackup.deviceName)}`
@@ -1751,7 +1798,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => void handleResumeSync()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BE123C] transition shadow-xs whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] transition shadow-xs whitespace-nowrap"
                     >
                       <Play className="h-3.5 w-3.5" />
                       Resume Backup
@@ -1759,7 +1806,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={handleDiscardPause}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] transition whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-2 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5] transition whitespace-nowrap"
                     >
                       Discard
                     </button>
@@ -1782,29 +1829,29 @@ export function App() {
               )}
 
               {/* Pending Backup Queue */}
-              <section className="rounded-2xl border border-[#E4E1DB] bg-white overflow-hidden shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-                <div className="px-5 py-3.5 border-b border-[#E4E1DB] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <section className="rounded-2xl border border-[#D7E3EC] bg-white overflow-hidden shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+                <div className="px-5 py-3.5 border-b border-[#D7E3EC] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-[#18181B]">Pending Backup Queue</h3>
-                    <span className="rounded-full bg-[#FAF9F6] border border-[#E4E1DB] px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#57534E]">
+                    <h3 className="text-sm font-semibold text-[#0A2540]">Pending Backup Queue</h3>
+                    <span className="rounded-full bg-[#F3F7FA] border border-[#D7E3EC] px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#47617A]">
                       {filteredQueue.length} / {scanReport?.pending_files ?? 0}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative">
-                      <Search className="h-3.5 w-3.5 text-[#A8A29E] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <Search className="h-3.5 w-3.5 text-[#7A93A8] absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={queueSearch}
                         onChange={(e) => setQueueSearch(e.target.value)}
                         placeholder="Filter filenames..."
-                        className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] pl-8 pr-3 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none w-44"
+                        className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] pl-8 pr-3 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none w-44"
                       />
                     </div>
                     <select
                       value={queueTypeFilter}
                       onChange={(e) => setQueueTypeFilter(e.target.value as "ALL" | AssetType)}
-                      className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                     >
                       <option value="ALL">All Types</option>
                       <option value="PHOTO">Photos</option>
@@ -1818,7 +1865,7 @@ export function App() {
                 </div>
                 <div className="max-h-72 overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#FAF9F6] text-[#57534E] sticky top-0 border-b border-[#E4E1DB]">
+                    <thead className="bg-[#F3F7FA] text-[#47617A] sticky top-0 border-b border-[#D7E3EC]">
                       <tr>
                         <th className="px-5 py-2.5 font-medium">Remote Path</th>
                         <th className="px-4 py-2.5 font-medium">Type</th>
@@ -1826,10 +1873,10 @@ export function App() {
                         <th className="px-4 py-2.5 font-medium">Content ID</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E4E1DB]/60">
+                    <tbody className="divide-y divide-[#D7E3EC]/60">
                       {!scanReport || filteredQueue.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="px-5 py-10 text-center text-[#A8A29E]">
+                          <td colSpan={4} className="px-5 py-10 text-center text-[#7A93A8]">
                             {scanReport
                               ? scanReport.pending_entries.length === 0
                                 ? "All discovered media is already backed up."
@@ -1839,17 +1886,17 @@ export function App() {
                         </tr>
                       ) : (
                         filteredQueue.map((item) => (
-                          <tr key={item.remote_path} className="hover:bg-[#FAF9F6]">
-                            <td className="px-5 py-2.5 font-mono text-[#18181B]">{item.remote_path}</td>
+                          <tr key={item.remote_path} className="hover:bg-[#F3F7FA]">
+                            <td className="px-5 py-2.5 font-mono text-[#0A2540]">{item.remote_path}</td>
                             <td className="px-4 py-2.5">
-                              <span className="rounded-md bg-[#18181B] px-2 py-0.5 font-mono text-[10px] text-[#FAF9F6]">
+                              <span className="rounded-md bg-[#0A2540] px-2 py-0.5 font-mono text-[10px] text-[#F3F7FA]">
                                 {item.asset_type}
                               </span>
                             </td>
-                            <td className="px-4 py-2.5 font-mono tabular-nums text-[#57534E]">
+                            <td className="px-4 py-2.5 font-mono tabular-nums text-[#47617A]">
                               {formatBytes(item.file_size)}
                             </td>
-                            <td className="px-4 py-2.5 font-mono text-[#A8A29E]">
+                            <td className="px-4 py-2.5 font-mono text-[#7A93A8]">
                               {item.content_identifier ?? "—"}
                             </td>
                           </tr>
@@ -1865,15 +1912,15 @@ export function App() {
           {tab === "library" && (
             <div className="space-y-4">
               {useDeviceSubfolder && !connectedDevice && deviceSubfolders.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4E1DB] bg-white px-5 py-3 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-                  <span className="text-xs font-medium text-[#57534E]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D7E3EC] bg-white px-5 py-3 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+                  <span className="text-xs font-medium text-[#47617A]">
                     Viewing device backup folder:{" "}
-                    <code className="font-mono text-[#18181B]">{effectiveDestPath}</code>
+                    <code className="font-mono text-[#0A2540]">{effectiveDestPath}</code>
                   </span>
                   <select
                     value={selectedDeviceFolder ?? ""}
                     onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
-                    className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-1.5 text-xs font-mono text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                     title="Select backed-up device folder"
                   >
                     {deviceSubfolders.map((folder) => (
@@ -1889,15 +1936,15 @@ export function App() {
           )}
 
           {tab === "verify" && (
-            <section className="rounded-2xl border border-[#E4E1DB] bg-white p-6 space-y-5 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
+            <section className="rounded-2xl border border-[#D7E3EC] bg-white p-6 space-y-5 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="text-base font-semibold text-[#18181B]">
+                  <h3 className="text-base font-semibold text-[#0A2540]">
                     BLAKE3 Backup Integrity Audit
                   </h3>
-                  <p className="text-xs text-[#57534E] mt-1">
+                  <p className="text-xs text-[#47617A] mt-1">
                     Re-hashes every committed file under{" "}
-                    <code className="font-mono text-[#18181B]">{effectiveDestPath}</code> against its SQLite
+                    <code className="font-mono text-[#0A2540]">{effectiveDestPath}</code> against its SQLite
                     BLAKE3 digest.
                   </p>
                 </div>
@@ -1906,7 +1953,7 @@ export function App() {
                     <select
                       value={selectedDeviceFolder ?? ""}
                       onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
-                      className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-2 text-xs font-mono text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                       title="Select backed-up device folder to verify"
                     >
                       {deviceSubfolders.map((folder) => (
@@ -1920,7 +1967,7 @@ export function App() {
                     type="button"
                     onClick={() => void handleVerify()}
                     disabled={verifying}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#E11D48] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#BE123C] transition disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0D9488] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0F766E] transition disabled:opacity-50"
                   >
                     <ShieldCheck className="h-4 w-4" />
                     {verifying ? "Verifying..." : "Run BLAKE3 Audit"}
@@ -1931,31 +1978,31 @@ export function App() {
               {verifyReport ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div className="rounded-xl border border-[#E4E1DB] bg-[#FAF9F6] p-4">
-                      <div className="text-xs text-[#57534E]">Checked Assets</div>
-                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#18181B]">
+                    <div className="rounded-xl border border-[#D7E3EC] bg-[#F3F7FA] p-4">
+                      <div className="text-xs text-[#47617A]">Checked Assets</div>
+                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0A2540]">
                         {verifyReport.total_checked}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-[#18181B]/20 bg-[#18181B] p-4">
-                      <div className="text-xs text-[#A8A29E]">Verified Valid</div>
-                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#FAF9F6] flex items-center gap-2">
-                        <CheckCircle2 className="h-5 w-5 text-[#E11D48]" />
+                    <div className="rounded-xl border border-[#0A2540]/20 bg-[#0A2540] p-4">
+                      <div className="text-xs text-[#7A93A8]">Verified Valid</div>
+                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#F3F7FA] flex items-center gap-2">
+                        <CheckCircle2 className="h-5 w-5 text-[#0D9488]" />
                         {verifyReport.valid_files}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-[#E11D48]/30 bg-[#E11D48]/10 p-4">
+                    <div className="rounded-xl border border-[#0D9488]/30 bg-[#0D9488]/10 p-4">
                       <div className="text-xs text-[#9F1239]">Missing / Corrupted</div>
-                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#E11D48]">
+                      <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0D9488]">
                         {verifyReport.missing_files.length + verifyReport.corrupted_files.length}
                       </div>
                     </div>
                   </div>
 
                   {verifyReport.missing_files.length + verifyReport.corrupted_files.length > 0 && (
-                    <div className="rounded-2xl border border-[#E11D48]/30 bg-[#E11D48]/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="text-xs text-[#57534E] min-w-0">
-                        <div className="font-semibold text-[#18181B]">
+                    <div className="rounded-2xl border border-[#0D9488]/30 bg-[#0D9488]/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="text-xs text-[#47617A] min-w-0">
+                        <div className="font-semibold text-[#0A2540]">
                           Affected Files Detected (ready for targeted re-transfer)
                         </div>
                         <div className="mt-1 font-mono truncate">
@@ -1968,26 +2015,26 @@ export function App() {
                         type="button"
                         onClick={() => void handleRequeueBroken()}
                         disabled={requeueing}
-                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A] transition disabled:opacity-50"
+                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#0A2540] px-3.5 py-2 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C] transition disabled:opacity-50"
                       >
-                        <RotateCcw className="h-3.5 w-3.5 text-[#E11D48]" />
+                        <RotateCcw className="h-3.5 w-3.5 text-[#0D9488]" />
                         {requeueing ? "Re-queuing..." : "Re-queue Missing / Corrupted"}
                       </button>
                     </div>
                   )}
 
                   {safeToClear && safeToClear.integrity_clean && safeToClear.verified_files > 0 && (
-                    <div className="rounded-2xl border border-[#E4E1DB] bg-[#FAF9F6] p-4 space-y-2">
+                    <div className="rounded-2xl border border-[#D7E3EC] bg-[#F3F7FA] p-4 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[#18181B]">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0A2540]">
                           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                           <span>Verified Safe-to-Clear Coverage Summary</span>
                         </div>
-                        <span className="font-mono text-xs font-semibold text-[#18181B]">
+                        <span className="font-mono text-xs font-semibold text-[#0A2540]">
                           {safeToClear.verified_files} files · {formatBytes(safeToClear.verified_bytes)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#57534E]">
+                      <p className="text-[11px] text-[#47617A]">
                         Every listed file matched its BLAKE3 hash on disk
                         {safeToClear.earliest_captured_date && safeToClear.latest_captured_date
                           ? ` (${safeToClear.earliest_captured_date} through ${safeToClear.latest_captured_date})`
@@ -1998,7 +2045,7 @@ export function App() {
                         {safeToClear.by_device.map((dev) => (
                           <span
                             key={dev.key}
-                            className="rounded-md border border-[#E4E1DB] bg-white px-2 py-0.5 font-mono text-[10px] text-[#18181B]"
+                            className="rounded-md border border-[#D7E3EC] bg-white px-2 py-0.5 font-mono text-[10px] text-[#0A2540]"
                           >
                             {dev.key}: {dev.files} files ({formatBytes(dev.bytes)})
                           </span>
@@ -2008,7 +2055,7 @@ export function App() {
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-[#D8D4CC] bg-[#FAF9F6] p-8 text-center text-xs text-[#57534E]">
+                <div className="rounded-xl border border-dashed border-[#C3D4E2] bg-[#F3F7FA] p-8 text-center text-xs text-[#47617A]">
                   Click <strong>Run BLAKE3 Audit</strong> to verify every backed-up photo and video
                   against stored checksums.
                 </div>
@@ -2031,11 +2078,11 @@ export function App() {
           )}
 
           {tab === "history" && (
-            <section className="rounded-2xl border border-[#E4E1DB] bg-white overflow-hidden shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-              <div className="px-5 py-3.5 border-b border-[#E4E1DB] flex items-center justify-between">
+            <section className="rounded-2xl border border-[#D7E3EC] bg-white overflow-hidden shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+              <div className="px-5 py-3.5 border-b border-[#D7E3EC] flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#18181B]">Recent Sync Sessions</h3>
-                  <p className="text-[11px] text-[#57534E]">
+                  <h3 className="text-sm font-semibold text-[#0A2540]">Recent Sync Sessions</h3>
+                  <p className="text-[11px] text-[#47617A]">
                     Recorded in <code className="font-mono">{effectiveDestPath}\directsync.db</code>
                   </p>
                 </div>
@@ -2044,7 +2091,7 @@ export function App() {
                     <select
                       value={selectedDeviceFolder ?? ""}
                       onChange={(e) => setSelectedDeviceFolder(e.target.value || null)}
-                      className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs font-mono text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
                       title="Select backed-up device folder"
                     >
                       {deviceSubfolders.map((folder) => (
@@ -2057,16 +2104,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => void refreshHistory()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9]"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-1.5 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5]"
                   >
-                    <RefreshCw className="h-3.5 w-3.5 text-[#E11D48]" />
+                    <RefreshCw className="h-3.5 w-3.5 text-[#0D9488]" />
                     Refresh
                   </button>
                 </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#FAF9F6] text-[#57534E] border-b border-[#E4E1DB]">
+                  <thead className="bg-[#F3F7FA] text-[#47617A] border-b border-[#D7E3EC]">
                     <tr>
                       <th className="px-5 py-2.5 font-medium">Started</th>
                       <th className="px-4 py-2.5 font-medium">Platform</th>
@@ -2077,10 +2124,10 @@ export function App() {
                       <th className="px-4 py-2.5 font-medium">Volume</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E4E1DB]/60">
+                  <tbody className="divide-y divide-[#D7E3EC]/60">
                     {history.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-5 py-10 text-center text-[#A8A29E]">
+                        <td colSpan={7} className="px-5 py-10 text-center text-[#7A93A8]">
                           No sync sessions recorded in {destPath} yet.
                         </td>
                       </tr>
@@ -2089,30 +2136,30 @@ export function App() {
                         <tr
                           key={s.session_id}
                           onClick={() => setSelectedSession(s)}
-                          className={`cursor-pointer hover:bg-[#FAF9F6] ${
-                            selectedSession?.session_id === s.session_id ? "bg-[#FAF9F6]" : ""
+                          className={`cursor-pointer hover:bg-[#F3F7FA] ${
+                            selectedSession?.session_id === s.session_id ? "bg-[#F3F7FA]" : ""
                           }`}
                         >
-                          <td className="px-5 py-3 text-[#57534E] whitespace-nowrap">
+                          <td className="px-5 py-3 text-[#47617A] whitespace-nowrap">
                             {new Date(s.started_at).toLocaleString()}
                           </td>
                           <td className="px-4 py-3">
-                            <span className="inline-flex items-center gap-1 rounded-md border border-[#E4E1DB] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#18181B]">
-                              <Smartphone className="h-2.5 w-2.5 text-[#E11D48]" />
+                            <span className="inline-flex items-center gap-1 rounded-md border border-[#D7E3EC] bg-[#F3F7FA] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0A2540]">
+                              <Smartphone className="h-2.5 w-2.5 text-[#0D9488]" />
                               {s.platform ?? "UNKNOWN"}
                             </span>
                           </td>
-                          <td className="px-4 py-3 font-mono text-[#57534E]">{s.transport_mode}</td>
-                          <td className="px-4 py-3 font-mono font-semibold text-[#18181B]">
+                          <td className="px-4 py-3 font-mono text-[#47617A]">{s.transport_mode}</td>
+                          <td className="px-4 py-3 font-mono font-semibold text-[#0A2540]">
                             {s.status}
                           </td>
-                          <td className="px-4 py-3 font-mono tabular-nums text-[#18181B]">
+                          <td className="px-4 py-3 font-mono tabular-nums text-[#0A2540]">
                             {s.files_transferred}
                           </td>
-                          <td className="px-4 py-3 font-mono tabular-nums text-[#57534E]">
+                          <td className="px-4 py-3 font-mono tabular-nums text-[#47617A]">
                             {s.files_skipped}
                           </td>
-                          <td className="px-4 py-3 font-mono tabular-nums text-[#18181B]">
+                          <td className="px-4 py-3 font-mono tabular-nums text-[#0A2540]">
                             {formatBytes(s.bytes_transferred)}
                           </td>
                         </tr>
@@ -2122,16 +2169,16 @@ export function App() {
                 </table>
               </div>
               {selectedSession && (
-                <div className="border-t border-[#E4E1DB] bg-[#FAF9F6] px-5 py-4 space-y-2">
+                <div className="border-t border-[#D7E3EC] bg-[#F3F7FA] px-5 py-4 space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-[#18181B]">
+                    <div className="text-xs font-semibold text-[#0A2540]">
                       Session Details ·{" "}
-                      <code className="font-mono text-[#57534E]">{selectedSession.session_id}</code>
+                      <code className="font-mono text-[#47617A]">{selectedSession.session_id}</code>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSelectedSession(null)}
-                      className="rounded-lg p-1 text-[#57534E] hover:bg-white hover:text-[#18181B]"
+                      className="rounded-lg p-1 text-[#47617A] hover:bg-white hover:text-[#0A2540]"
                       aria-label="Close Session Details"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -2139,24 +2186,24 @@ export function App() {
                   </div>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-[11px]">
                     <div>
-                      <span className="text-[#57534E]">Device UDID: </span>
-                      <span className="font-mono text-[#18181B]">{selectedSession.device_udid}</span>
+                      <span className="text-[#47617A]">Device UDID: </span>
+                      <span className="font-mono text-[#0A2540]">{selectedSession.device_udid}</span>
                     </div>
                     <div>
-                      <span className="text-[#57534E]">Completed: </span>
-                      <span className="font-mono text-[#18181B]">
+                      <span className="text-[#47617A]">Completed: </span>
+                      <span className="font-mono text-[#0A2540]">
                         {selectedSession.completed_at
                           ? new Date(selectedSession.completed_at).toLocaleString()
                           : "In Progress"}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#57534E]">Failed Files: </span>
-                      <span className="font-mono text-[#E11D48]">{selectedSession.files_failed}</span>
+                      <span className="text-[#47617A]">Failed Files: </span>
+                      <span className="font-mono text-[#0D9488]">{selectedSession.files_failed}</span>
                     </div>
                     <div>
-                      <span className="text-[#57534E]">Volume: </span>
-                      <span className="font-mono text-[#18181B]">
+                      <span className="text-[#47617A]">Volume: </span>
+                      <span className="font-mono text-[#0A2540]">
                         {formatBytes(selectedSession.bytes_transferred)}
                       </span>
                     </div>
@@ -2242,8 +2289,8 @@ export function App() {
       </div>
 
       {toastBanner && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-[#E4E1DB] bg-[#18181B] px-4 py-3 text-[#FAF9F6] shadow-xl flex items-start gap-3">
-          <CheckCircle2 className="h-4 w-4 text-[#E11D48] shrink-0 mt-0.5" />
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-[#D7E3EC] bg-[#0A2540] px-4 py-3 text-[#F3F7FA] shadow-xl flex items-start gap-3">
+          <CheckCircle2 className="h-4 w-4 text-[#0D9488] shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-semibold">{toastBanner.title}</div>
             <div className="text-[11px] text-[#D6D3D1] mt-0.5 leading-snug">
@@ -2253,7 +2300,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setToastBanner(null)}
-            className="text-[#A8A29E] hover:text-white"
+            className="text-[#7A93A8] hover:text-white"
             aria-label="Dismiss notification"
           >
             <X className="h-3.5 w-3.5" />

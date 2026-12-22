@@ -1,4 +1,6 @@
-# DirectSync — Deterministic iPhone to PC Photo Backup
+# DirectSync — Back up your phone photos to your PC
+
+**Your photos, on your PC. No cloud, no subscription.** Plug in your iPhone or Android phone, press **Back Up Now**, done.
 
 Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desktop app and CLI written in Rust + Tauri v2 + React.
 

@@ -1,89 +1,67 @@
 @import "tailwindcss";
 
+/* DirectSync 0.4.0 — navy/teal, fixed desktop shell (no page scroll) */
 @layer base {
   :root {
     color-scheme: light;
-    --ds-black: #18181B;
-    --ds-rose: #E11D48;
-    --ds-taupe: #57534E;
-    --ds-beige: #FAF9F6;
-    --ds-stone: #A8A29E;
-    --ds-hairline: #E6E3DC;
+    --ds-navy: #0A2540;
+    --ds-teal: #0D9488;
+    --ds-mint: #5EEAD4;
+    --ds-mist: #F3F7FA;
+    --ds-ink: #0A2540;
+    --ds-muted: #47617A;
+    --ds-hairline: #D7E3EC;
   }
+  [data-theme="dark"] { color-scheme: dark; }
 
-  [data-theme="dark"] {
-    color-scheme: dark;
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden; /* real desktop app: window never scrolls, panes do */
+    overscroll-behavior: none;
   }
-
   body {
-    background-color: #FAF9F6;
-    color: #18181B;
+    background-color: #F3F7FA;
+    color: #0A2540;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
   }
-
-  [data-theme="dark"] body {
-    background-color: #0F0F12;
-    color: #F4F4F5;
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
+  input, textarea, [data-selectable] { user-select: text; }
+  [data-theme="dark"] body { background-color: #071A2E; color: #EAF3F9; }
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; }
 }
 
-/* Dark theme token remapping across flagship panels */
-[data-theme="dark"] .bg-\[\#FAF9F6\] {
-  background-color: #0F0F12 !important;
-}
-[data-theme="dark"] .bg-\[\#FAF9F6\]\/90 {
-  background-color: rgba(15, 15, 18, 0.92) !important;
-}
-[data-theme="dark"] .bg-white {
-  background-color: #18181D !important;
-}
-[data-theme="dark"] .bg-\[\#F2EFE9\] {
-  background-color: #23232A !important;
-}
-[data-theme="dark"] .text-\[\#18181B\] {
-  color: #F4F4F5 !important;
-}
-[data-theme="dark"] .text-\[\#57534E\] {
-  color: #A1A1AA !important;
-}
-[data-theme="dark"] .border-\[\#E4E1DB\],
-[data-theme="dark"] .border-\[\#E4E1DB\]\/70,
-[data-theme="dark"] .border-\[\#E4E1DB\]\/60,
-[data-theme="dark"] .border-\[\#D8D4CC\] {
-  border-color: #2A2A32 !important;
-}
-[data-theme="dark"] .bg-\[\#18181B\] {
-  background-color: #272730 !important;
-}
-[data-theme="dark"] .text-\[\#FAF9F6\] {
-  color: #FAFAFA !important;
-}
-[data-theme="dark"] .hover\:bg-\[\#FAF9F6\]:hover {
-  background-color: #222229 !important;
-}
-[data-theme="dark"] .hover\:bg-\[\#F2EFE9\]:hover {
-  background-color: #2A2A34 !important;
-}
+/* Dark theme remapping */
+[data-theme="dark"] .bg-\[\#F3F7FA\] { background-color: #071A2E !important; }
+[data-theme="dark"] .bg-\[\#F3F7FA\]\/90 { background-color: rgba(7,26,46,.92) !important; }
+[data-theme="dark"] .bg-white { background-color: #0C2A47 !important; }
+[data-theme="dark"] .bg-\[\#E6EFF5\] { background-color: #12365C !important; }
+[data-theme="dark"] .text-\[\#0A2540\] { color: #EAF3F9 !important; }
+[data-theme="dark"] .text-\[\#47617A\] { color: #9DB8CC !important; }
+[data-theme="dark"] .border-\[\#D7E3EC\],
+[data-theme="dark"] .border-\[\#D7E3EC\]\/70,
+[data-theme="dark"] .border-\[\#D7E3EC\]\/60,
+[data-theme="dark"] .border-\[\#C3D4E2\] { border-color: #1C4266 !important; }
+[data-theme="dark"] .bg-\[\#0A2540\] { background-color: #0D9488 !important; }
+[data-theme="dark"] .hover\:bg-\[\#F3F7FA\]:hover { background-color: #12365C !important; }
+[data-theme="dark"] .hover\:bg-\[\#E6EFF5\]:hover { background-color: #17456F !important; }
 
-/* Subtle custom scrollbars for flagship desktop feel */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
+/* Pane scrollbars only */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(13,148,136,.35); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(13,148,136,.6); }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(168, 162, 158, 0.45);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(87, 83, 78, 0.65);
-}
+/* Navy sidebar: light text on navy in both themes */
+aside { color: #EAF3F9; }
+aside .text-\[\#0A2540\] { color: #FFFFFF !important; }
+aside .text-\[\#47617A\] { color: #B9D2E4 !important; }
+aside .text-\[\#7A93A8\] { color: #7FA3BE !important; }
+aside .bg-white, aside .bg-\[\#F3F7FA\] { background-color: rgba(255,255,255,.08) !important; }
+aside .hover\:bg-\[\#F3F7FA\]:hover, aside .hover\:bg-\[\#E6EFF5\]:hover { background-color: rgba(255,255,255,.14) !important; }
+aside .bg-\[\#0A2540\] { background-color: #0D9488 !important; }

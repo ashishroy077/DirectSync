@@ -63,11 +63,11 @@ function AssetThumbnailCard({
   const isVideo = asset.asset_type === "VIDEO" || asset.asset_type === "LIVE_PHOTO_VIDEO";
 
   return (
-    <div className="group rounded-2xl border border-[#E4E1DB] bg-[#FAF9F6] overflow-hidden flex flex-col transition hover:border-[#18181B]">
+    <div className="group rounded-2xl border border-[#D7E3EC] bg-[#F3F7FA] overflow-hidden flex flex-col transition hover:border-[#0A2540]">
       <button
         type="button"
         onClick={() => onSelect(asset, thumb)}
-        className="relative aspect-square w-full bg-[#F2EFE9] flex items-center justify-center overflow-hidden"
+        className="relative aspect-square w-full bg-[#E6EFF5] flex items-center justify-center overflow-hidden"
       >
         {thumb ? (
           <img
@@ -76,24 +76,24 @@ function AssetThumbnailCard({
             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
           />
         ) : (
-          <div className="flex flex-col items-center gap-1.5 text-[#A8A29E] px-2 text-center">
+          <div className="flex flex-col items-center gap-1.5 text-[#7A93A8] px-2 text-center">
             {isVideo ? <Film className="h-7 w-7" /> : <ImageIcon className="h-7 w-7" />}
             <span className="font-mono text-[10px]">
               {attempted ? asset.asset_type : "Loading..."}
             </span>
           </div>
         )}
-        <span className="absolute top-2 left-2 rounded-md bg-[#18181B]/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#FAF9F6]">
+        <span className="absolute top-2 left-2 rounded-md bg-[#0A2540]/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#F3F7FA]">
           {asset.asset_type}
         </span>
       </button>
 
-      <div className="p-2.5 flex items-center justify-between gap-2 bg-white border-t border-[#E4E1DB]">
+      <div className="p-2.5 flex items-center justify-between gap-2 bg-white border-t border-[#D7E3EC]">
         <div className="min-w-0">
-          <div className="font-mono text-[11px] font-medium text-[#18181B] truncate" title={fileName}>
+          <div className="font-mono text-[11px] font-medium text-[#0A2540] truncate" title={fileName}>
             {fileName}
           </div>
-          <div className="font-mono text-[10px] text-[#57534E] tabular-nums">
+          <div className="font-mono text-[10px] text-[#47617A] tabular-nums">
             {formatBytes(asset.file_size)}
             {asset.captured_at ? ` · ${asset.captured_at.slice(0, 10)}` : ""}
           </div>
@@ -101,10 +101,10 @@ function AssetThumbnailCard({
         <button
           type="button"
           onClick={() => onReveal(asset.relative_local_path)}
-          className="shrink-0 rounded-lg border border-[#E4E1DB] bg-[#FAF9F6] p-1.5 text-[#57534E] hover:text-[#18181B]"
+          className="shrink-0 rounded-lg border border-[#D7E3EC] bg-[#F3F7FA] p-1.5 text-[#47617A] hover:text-[#0A2540]"
           title="Reveal in File Explorer"
         >
-          <ExternalLink className="h-3 w-3 text-[#E11D48]" />
+          <ExternalLink className="h-3 w-3 text-[#0D9488]" />
         </button>
       </div>
     </div>
@@ -175,39 +175,39 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
       {/* Storage Analytics Strip */}
       {analytics && (
         <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-[#E4E1DB] bg-white p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-            <div className="flex items-center justify-between text-xs text-[#57534E]">
+          <div className="rounded-2xl border border-[#D7E3EC] bg-white p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+            <div className="flex items-center justify-between text-xs text-[#47617A]">
               <span>Archived Unique Media</span>
-              <BarChart3 className="h-3.5 w-3.5 text-[#E11D48]" />
+              <BarChart3 className="h-3.5 w-3.5 text-[#0D9488]" />
             </div>
-            <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#18181B]">
+            <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0A2540]">
               {analytics.unique_stored_files}{" "}
-              <span className="text-xs font-normal text-[#57534E]">
+              <span className="text-xs font-normal text-[#47617A]">
                 ({formatBytes(analytics.total_stored_bytes)})
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E4E1DB] bg-white p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-            <div className="flex items-center justify-between text-xs text-[#57534E]">
+          <div className="rounded-2xl border border-[#D7E3EC] bg-white p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+            <div className="flex items-center justify-between text-xs text-[#47617A]">
               <span>Deduplication Savings</span>
-              <Sparkles className="h-3.5 w-3.5 text-[#E11D48]" />
+              <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
             </div>
-            <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#E11D48]">
+            <div className="mt-1 font-mono tabular-nums text-2xl font-bold text-[#0D9488]">
               {formatBytes(analytics.deduped_bytes_saved)}{" "}
-              <span className="text-xs font-normal text-[#57534E]">
+              <span className="text-xs font-normal text-[#47617A]">
                 ({analytics.deduped_files} duplicate skips)
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E4E1DB] bg-white p-4 shadow-[0_1px_2px_rgba(24,24,27,0.04)] space-y-1.5">
-            <div className="text-xs text-[#57534E]">Top Years &amp; Devices</div>
+          <div className="rounded-2xl border border-[#D7E3EC] bg-white p-4 shadow-[0_1px_2px_rgba(10,37,64,0.04)] space-y-1.5">
+            <div className="text-xs text-[#47617A]">Top Years &amp; Devices</div>
             <div className="flex flex-wrap gap-1.5">
               {analytics.by_year.slice(0, 3).map((y) => (
                 <span
                   key={y.key}
-                  className="rounded-md border border-[#E4E1DB] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[10px] text-[#18181B]"
+                  className="rounded-md border border-[#D7E3EC] bg-[#F3F7FA] px-2 py-0.5 font-mono text-[10px] text-[#0A2540]"
                 >
                   {y.key}: {y.files} · {formatBytes(y.bytes)}
                 </span>
@@ -215,7 +215,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
               {analytics.by_device.slice(0, 2).map((d) => (
                 <span
                   key={d.key}
-                  className="rounded-md bg-[#18181B] px-2 py-0.5 font-mono text-[10px] text-[#FAF9F6]"
+                  className="rounded-md bg-[#0A2540] px-2 py-0.5 font-mono text-[10px] text-[#F3F7FA]"
                   title={d.key}
                 >
                   {d.key.slice(0, 8)}: {formatBytes(d.bytes)}
@@ -227,31 +227,31 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
       )}
 
       {/* Main Library Browser */}
-      <section className="rounded-2xl border border-[#E4E1DB] bg-white overflow-hidden shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
-        <div className="px-5 py-4 border-b border-[#E4E1DB] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <section className="rounded-2xl border border-[#D7E3EC] bg-white overflow-hidden shadow-[0_1px_2px_rgba(10,37,64,0.04)]">
+        <div className="px-5 py-4 border-b border-[#D7E3EC] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <FolderSearch className="h-4 w-4 text-[#E11D48]" />
-              <h3 className="text-sm font-semibold text-[#18181B]">Backed-Up Media Explorer</h3>
-              <span className="rounded-full bg-[#FAF9F6] border border-[#E4E1DB] px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#57534E]">
+              <FolderSearch className="h-4 w-4 text-[#0D9488]" />
+              <h3 className="text-sm font-semibold text-[#0A2540]">Backed-Up Media Explorer</h3>
+              <span className="rounded-full bg-[#F3F7FA] border border-[#D7E3EC] px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#47617A]">
                 {assets.length} shown
               </span>
             </div>
-            <p className="text-[11px] text-[#57534E] mt-0.5">
+            <p className="text-[11px] text-[#47617A] mt-0.5">
               Search verified assets stored under{" "}
-              <code className="font-mono text-[#18181B]">{destPath}</code>
+              <code className="font-mono text-[#0A2540]">{destPath}</code>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] p-0.5">
+            <div className="inline-flex rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   viewMode === "grid"
-                    ? "bg-[#18181B] text-[#FAF9F6]"
-                    : "text-[#57534E] hover:text-[#18181B]"
+                    ? "bg-[#0A2540] text-[#F3F7FA]"
+                    : "text-[#47617A] hover:text-[#0A2540]"
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" /> Grid
@@ -261,8 +261,8 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                 onClick={() => setViewMode("table")}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                   viewMode === "table"
-                    ? "bg-[#18181B] text-[#FAF9F6]"
-                    : "text-[#57534E] hover:text-[#18181B]"
+                    ? "bg-[#0A2540] text-[#F3F7FA]"
+                    : "text-[#47617A] hover:text-[#0A2540]"
                 }`}
               >
                 <List className="h-3.5 w-3.5" /> Table
@@ -270,19 +270,19 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
             </div>
 
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[#A8A29E] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="h-3.5 w-3.5 text-[#7A93A8] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search filename, folder, or BLAKE3..."
-                className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] pl-8 pr-3 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none w-52"
+                className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] pl-8 pr-3 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none w-52"
               />
             </div>
             <select
               value={assetType}
               onChange={(e) => setAssetType(e.target.value as "ALL" | AssetType)}
-              className="rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+              className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none"
             >
               <option value="ALL">All Types</option>
               <option value="PHOTO">Photos</option>
@@ -296,9 +296,9 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D4CC] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#F2EFE9] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] px-3 py-1.5 text-xs font-medium text-[#0A2540] hover:bg-[#E6EFF5] disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#E11D48] ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-[#0D9488] ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
           </div>
@@ -307,7 +307,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
         {viewMode === "grid" ? (
           <div className="p-5 max-h-[580px] overflow-y-auto">
             {assets.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#A8A29E]">
+              <div className="py-12 text-center text-xs text-[#7A93A8]">
                 {loading
                   ? "Loading thumbnails..."
                   : "No backed-up assets match this search in the selected root."}
@@ -329,7 +329,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
         ) : (
           <div className="max-h-[540px] overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FAF9F6] text-[#57534E] sticky top-0 border-b border-[#E4E1DB]">
+              <thead className="bg-[#F3F7FA] text-[#47617A] sticky top-0 border-b border-[#D7E3EC]">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">Local File</th>
                   <th className="px-4 py-2.5 font-medium">Type</th>
@@ -339,10 +339,10 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                   <th className="px-4 py-2.5 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4E1DB]/60">
+              <tbody className="divide-y divide-[#D7E3EC]/60">
                 {assets.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-[#A8A29E]">
+                    <td colSpan={6} className="px-5 py-12 text-center text-[#7A93A8]">
                       {loading
                         ? "Loading completed assets..."
                         : "No backed-up assets match this search in the selected root."}
@@ -350,36 +350,36 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                   </tr>
                 ) : (
                   assets.map((asset) => (
-                    <tr key={`${asset.id}-${asset.blake3_hash}`} className="hover:bg-[#FAF9F6]">
+                    <tr key={`${asset.id}-${asset.blake3_hash}`} className="hover:bg-[#F3F7FA]">
                       <td className="px-5 py-2.5 max-w-[300px]">
-                        <div className="font-mono text-[#18181B] truncate" title={asset.relative_local_path}>
+                        <div className="font-mono text-[#0A2540] truncate" title={asset.relative_local_path}>
                           {asset.relative_local_path}
                         </div>
-                        <div className="font-mono text-[10px] text-[#57534E] truncate" title={asset.remote_path}>
+                        <div className="font-mono text-[10px] text-[#47617A] truncate" title={asset.remote_path}>
                           {asset.remote_path}
                         </div>
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="rounded-md bg-[#18181B] px-2 py-0.5 font-mono text-[10px] text-[#FAF9F6]">
+                        <span className="rounded-md bg-[#0A2540] px-2 py-0.5 font-mono text-[10px] text-[#F3F7FA]">
                           {asset.asset_type}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums text-[#57534E] whitespace-nowrap">
+                      <td className="px-4 py-2.5 font-mono tabular-nums text-[#47617A] whitespace-nowrap">
                         {formatBytes(asset.file_size)}
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-[#57534E] whitespace-nowrap">
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-[#47617A] whitespace-nowrap">
                         {asset.captured_at ? asset.captured_at.slice(0, 10) : "—"}
                       </td>
                       <td className="px-4 py-2.5">
                         <button
                           type="button"
                           onClick={() => void handleCopyHash(asset.id, asset.blake3_hash)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#E4E1DB] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[11px] text-[#57534E] hover:text-[#18181B]"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#D7E3EC] bg-[#F3F7FA] px-2 py-0.5 font-mono text-[11px] text-[#47617A] hover:text-[#0A2540]"
                           title={`Copy full BLAKE3: ${asset.blake3_hash}`}
                         >
                           <span>{asset.blake3_hash.slice(0, 10)}</span>
                           {copiedId === asset.id ? (
-                            <Check className="h-3 w-3 text-[#E11D48]" />
+                            <Check className="h-3 w-3 text-[#0D9488]" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -389,9 +389,9 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                         <button
                           type="button"
                           onClick={() => void handleReveal(asset.relative_local_path)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#D8D4CC] bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-medium text-[#18181B] hover:bg-[#F2EFE9]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#C3D4E2] bg-[#F3F7FA] px-2.5 py-1 text-[11px] font-medium text-[#0A2540] hover:bg-[#E6EFF5]"
                         >
-                          <ExternalLink className="h-3 w-3 text-[#E11D48]" />
+                          <ExternalLink className="h-3 w-3 text-[#0D9488]" />
                           Reveal
                         </button>
                       </td>
@@ -411,23 +411,23 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="max-w-lg w-full rounded-2xl border border-[#E4E1DB] bg-white p-5 space-y-4 shadow-xl"
+            className="max-w-lg w-full rounded-2xl border border-[#D7E3EC] bg-white p-5 space-y-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-xs font-semibold text-[#18181B] truncate">
+              <div className="font-mono text-xs font-semibold text-[#0A2540] truncate">
                 {previewItem.asset.relative_local_path}
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
-                className="rounded-lg p-1 text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#18181B]"
+                className="rounded-lg p-1 text-[#47617A] hover:bg-[#F3F7FA] hover:text-[#0A2540]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="aspect-square max-h-80 w-full rounded-xl bg-[#FAF9F6] border border-[#E4E1DB] flex items-center justify-center overflow-hidden">
+            <div className="aspect-square max-h-80 w-full rounded-xl bg-[#F3F7FA] border border-[#D7E3EC] flex items-center justify-center overflow-hidden">
               {previewItem.thumb ? (
                 <img
                   src={previewItem.thumb}
@@ -435,22 +435,22 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                   className="max-h-full max-w-full object-contain"
                 />
               ) : (
-                <ImageIcon className="h-12 w-12 text-[#A8A29E]" />
+                <ImageIcon className="h-12 w-12 text-[#7A93A8]" />
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-[#57534E]">
+            <div className="grid grid-cols-2 gap-2 text-[11px] text-[#47617A]">
               <div>
-                Remote: <code className="font-mono text-[#18181B]">{previewItem.asset.remote_path}</code>
+                Remote: <code className="font-mono text-[#0A2540]">{previewItem.asset.remote_path}</code>
               </div>
               <div>
                 Size:{" "}
-                <span className="font-mono text-[#18181B]">
+                <span className="font-mono text-[#0A2540]">
                   {formatBytes(previewItem.asset.file_size)}
                 </span>
               </div>
               <div className="col-span-2 truncate">
-                BLAKE3: <code className="font-mono text-[#18181B]">{previewItem.asset.blake3_hash}</code>
+                BLAKE3: <code className="font-mono text-[#0A2540]">{previewItem.asset.blake3_hash}</code>
               </div>
             </div>
 
@@ -458,9 +458,9 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
               <button
                 type="button"
                 onClick={() => void handleReveal(previewItem.asset.relative_local_path)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-[#FAF9F6] hover:bg-[#27272A]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A2540] px-3.5 py-2 text-xs font-semibold text-[#F3F7FA] hover:bg-[#12365C]"
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[#E11D48]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#0D9488]" />
                 Reveal in Explorer
               </button>
             </div>

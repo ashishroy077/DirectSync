@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DirectSync",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.directsync.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "DirectSync — Phone to PC Photo Backup",
+        "title": "DirectSync — Back up your phone photos",
         "width": 1160,
         "height": 760,
         "minWidth": 900,
@@ -27,7 +27,7 @@
     "active": true,
     "targets": ["nsis"],
     "publisher": "DirectSync Contributors",
-    "shortDescription": "Deterministic Phone (iOS & Android) to PC Photo Backup",
+    "shortDescription": "Back up iPhone & Android photos to your PC. No cloud, no subscription.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
