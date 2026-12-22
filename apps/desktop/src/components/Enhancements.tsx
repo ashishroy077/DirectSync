@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, Download, HardDrive, HeartPulse, QrCode, RefreshCw,
 import { formatBytes, getStorageAnalytics } from "../api";
 import type { DeviceProfile, SessionSummary, StorageAnalyticsSummary } from "../types";
 
-export const APP_VERSION = "0.8.0";
+export const APP_VERSION = "0.8.1";
 
 function Switch({label,hint,checked,onChange}:{label:string;hint:string;checked:boolean;onChange:(v:boolean)=>void}){
  return <div className="flex items-center justify-between gap-4"><div><div className="text-sm font-semibold">{label}</div><div className="text-xs text-[#47617A]">{hint}</div></div>

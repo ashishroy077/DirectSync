@@ -8,7 +8,7 @@ Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desk
 
 ## Screenshots
 
-New in 0.8.0: encryption (AES-256 locked backup index / file export, password never stored) and localisation — English, हिन्दी, Español, Deutsch, Français, العربية (RTL), remembered between launches.
+New in 0.8.1: clean mockup home screen again — updates, family phones, automatic-backup/health cards and encryption now live in Settings, not on Back up. 0.8.0 added encryption (AES-256 locked backup index / file export, password never stored) and localisation — English, हिन्दी, Español, Deutsch, Français, العربية (RTL), remembered between launches.
 
 ### Back up — your phone, one big button 
 ![DirectSync backup screen](docs/screenshots/backup.svg)

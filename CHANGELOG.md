@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1 — 2026-12-23
+- Home screen back to the mockup: device card, Save to, Skip screenshots, Separate folder, one big **Back Up Now** — nothing else up front. More options and Details stay collapsed.
+- Moved off home into **Settings**: Check for updates, Family phones, Automatic backup / health / duplicates / safe-to-delete, and Encryption. No update check card on the home screen.
+
 ## 0.8.0 — 2026-12-23
 - Encryption: AES-256-GCM (PBKDF2-SHA256, 210k iterations) encrypted backup-index export and encrypt/decrypt any file (`.dsyncvault`) on the Back up screen. Password never leaves the PC and is never stored; wrong password fails cleanly. Backup-folder photos stay readable so browsing/health checks keep working — encrypt an export before USB/sharing.
 - Localisation: English, हिन्दी, Español, Deutsch, Français, العربية (full RTL) for navigation, page titles, Back Up Now and theme/language controls; auto-detects system language first run, remembered after. Selector in the sidebar.

@@ -1142,19 +1142,6 @@ export function App() {
                 )}
               </section>
 
-              <FamilyProfiles profiles={deviceProfiles} folders={deviceSubfolders} selectedFolder={selectedDeviceFolder}
-                connectedName={connectedDevice?.display_name ?? null}
-                onSelectFolder={setSelectedDeviceFolder} onSaveCurrent={handleSaveCurrentDeviceProfile}
-                onRename={(udid, name) => setDeviceProfiles((prev) => prev[udid] ? { ...prev, [udid]: { ...prev[udid], displayName: name } } : prev)}
-                onRemove={handleRemoveDeviceProfile} onOpenLibrary={() => setTab("library")} />
-              <UpdateCheck />
-              <Enhancements destPath={effectiveDestPath} history={history} freeBytes={diskSpace?.availableBytes ?? null}
-                autoSyncOnUsb={autoSyncOnUsb} setAutoSyncOnUsb={setAutoSyncOnUsb}
-                autoStartWifi={autoStartWifi} setAutoStartWifi={setAutoStartWifi}
-                weeklyVerify={weeklyVerifyEnabled} setWeeklyVerify={setWeeklyVerifyEnabled}
-                onVerify={() => setTab("verify")} onWifi={() => setTab("wifi")}
-                safeVerifiedBytes={safeToClear?.integrity_clean ? safeToClear.verified_bytes : null} />
-              <PrivacyVault destPath={effectiveDestPath} history={history} />
               <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-5 shadow-[0_2px_12px_rgba(10,37,64,0.05)]">
                 <div>
                   <label className="text-sm font-semibold">Save to</label>
@@ -1536,6 +1523,7 @@ export function App() {
           )}
 
           {tab === "settings" && (
+            <div className="mx-auto max-w-[760px] space-y-4">
             <SettingsPage
               destPath={destPath}
               folderPattern={folderPattern}
@@ -1598,6 +1586,20 @@ export function App() {
               onPairDevice={() => void handlePairDevice()}
               onInstallFfmpeg={() => void handleInstallFfmpeg()}
             />
+            <FamilyProfiles profiles={deviceProfiles} folders={deviceSubfolders} selectedFolder={selectedDeviceFolder}
+              connectedName={connectedDevice?.display_name ?? null}
+              onSelectFolder={setSelectedDeviceFolder} onSaveCurrent={handleSaveCurrentDeviceProfile}
+              onRename={(udid, name) => setDeviceProfiles((prev) => prev[udid] ? { ...prev, [udid]: { ...prev[udid], displayName: name } } : prev)}
+              onRemove={handleRemoveDeviceProfile} onOpenLibrary={() => setTab("library")} />
+            <UpdateCheck />
+            <Enhancements destPath={effectiveDestPath} history={history} freeBytes={diskSpace?.availableBytes ?? null}
+              autoSyncOnUsb={autoSyncOnUsb} setAutoSyncOnUsb={setAutoSyncOnUsb}
+              autoStartWifi={autoStartWifi} setAutoStartWifi={setAutoStartWifi}
+              weeklyVerify={weeklyVerifyEnabled} setWeeklyVerify={setWeeklyVerifyEnabled}
+              onVerify={() => setTab("verify")} onWifi={() => setTab("wifi")}
+              safeVerifiedBytes={safeToClear?.integrity_clean ? safeToClear.verified_bytes : null} />
+            <PrivacyVault destPath={effectiveDestPath} history={history} />
+            </div>
           )}
 
           {tab === "about" && (
