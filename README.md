@@ -8,9 +8,9 @@ Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desk
 
 ## Screenshots
 
-New in 0.6.0: first-run onboarding, automatic backup when you plug in, QR Wi-Fi pairing, backup health, duplicates skipped + storage forecast, and a safe-to-delete report (we never delete for you).
+New in 0.7.0: family phone profiles (own folder/settings/history per phone), a searchable library (date range, sorting, ★ favourites), and automatic update checks.
 
-### Back up — your phone, one big button (v0.6.0)
+### Back up — your phone, one big button (v0.7.0)
 ![DirectSync backup screen](docs/screenshots/backup.svg)
 
 ### My photos — everything already on this PC

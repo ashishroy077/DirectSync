@@ -11,9 +11,10 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatBytes,
   getAssetThumbnail,
@@ -33,11 +34,15 @@ function AssetThumbnailCard({
   asset,
   onSelect,
   onReveal,
+  favourite,
+  onToggleFavourite,
 }: {
   destPath: string;
   asset: BackedUpAsset;
   onSelect: (asset: BackedUpAsset, thumb: string | null) => void;
   onReveal: (relPath: string) => void;
+  favourite: boolean;
+  onToggleFavourite: (asset: BackedUpAsset) => void;
 }) {
   const [thumb, setThumb] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
@@ -100,6 +105,15 @@ function AssetThumbnailCard({
         </div>
         <button
           type="button"
+          onClick={() => onToggleFavourite(asset)}
+          aria-pressed={favourite}
+          className="shrink-0 rounded-lg border border-[#D7E3EC] bg-[#F3F7FA] p-1.5 text-[#47617A] hover:text-[#0A2540]"
+          title={favourite ? "Remove from favourites" : "Mark as favourite"}
+        >
+          <Star className={`h-3 w-3 ${favourite ? "fill-[#F59E0B] text-[#F59E0B]" : ""}`} />
+        </button>
+        <button
+          type="button"
           onClick={() => onReveal(asset.relative_local_path)}
           className="shrink-0 rounded-lg border border-[#D7E3EC] bg-[#F3F7FA] p-1.5 text-[#47617A] hover:text-[#0A2540]"
           title="Reveal in File Explorer"
@@ -119,6 +133,48 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
   const [assetType, setAssetType] = useState<"ALL" | AssetType>("ALL");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [sort, setSort] = useState<"newest" | "oldest" | "largest" | "name">("newest");
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("directsync-favourites") ?? "[]") as string[]; } catch { return []; }
+  });
+  const searchRef = useRef<HTMLInputElement>(null);
+  const toggleFavourite = useCallback((asset: BackedUpAsset) => {
+    setFavourites((prev) => {
+      const next = prev.includes(asset.blake3_hash)
+        ? prev.filter((h) => h !== asset.blake3_hash)
+        : [...prev, asset.blake3_hash];
+      try { localStorage.setItem("directsync-favourites", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
+  const visibleAssets = useMemo(() => {
+    const rows = assets.filter((a) => {
+      const day = a.captured_at?.slice(0, 10) ?? "";
+      if (fromDate && (!day || day < fromDate)) return false;
+      if (toDate && (!day || day > toDate)) return false;
+      if (favouritesOnly && !favourites.includes(a.blake3_hash)) return false;
+      return true;
+    });
+    const byName = (a: BackedUpAsset) => a.relative_local_path.toLowerCase();
+    return [...rows].sort((a, b) =>
+      sort === "largest" ? b.file_size - a.file_size
+      : sort === "name" ? byName(a).localeCompare(byName(b))
+      : sort === "oldest" ? (a.captured_at ?? "").localeCompare(b.captured_at ?? "")
+      : (b.captured_at ?? "").localeCompare(a.captured_at ?? ""));
+  }, [assets, fromDate, toDate, favouritesOnly, favourites, sort]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLSelectElement)) {
+        e.preventDefault(); searchRef.current?.focus();
+      }
+      if (e.key === "Escape") setPreviewItem(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [previewItem, setPreviewItem] = useState<{
     asset: BackedUpAsset;
     thumb: string | null;
@@ -234,7 +290,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
               <FolderSearch className="h-4 w-4 text-[#0D9488]" />
               <h3 className="text-sm font-semibold text-[#0A2540]">Backed-Up Media Explorer</h3>
               <span className="rounded-full bg-[#F3F7FA] border border-[#D7E3EC] px-2 py-0.5 text-[11px] font-mono tabular-nums text-[#47617A]">
-                {assets.length} shown
+                {visibleAssets.length} shown
               </span>
             </div>
             <p className="text-[11px] text-[#47617A] mt-0.5">
@@ -272,10 +328,11 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
             <div className="relative">
               <Search className="h-3.5 w-3.5 text-[#7A93A8] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
+                ref={searchRef}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search filename, folder, or BLAKE3..."
+                placeholder="Search filename or folder…  ( / )"
                 className="rounded-xl border border-[#C3D4E2] bg-[#F3F7FA] pl-8 pr-3 py-1.5 text-xs text-[#0A2540] focus:border-[#0A2540] focus:outline-none w-52"
               />
             </div>
@@ -304,9 +361,32 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#D7E3EC] bg-[#F3F7FA] px-5 py-3 text-xs text-[#47617A]">
+          <span className="font-semibold text-[#0A2540]">Find by date</span>
+          <label>From <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="ml-1 rounded-lg border border-[#C3D4E2] bg-white px-2 py-1 text-[#0A2540]" /></label>
+          <label>To <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="ml-1 rounded-lg border border-[#C3D4E2] bg-white px-2 py-1 text-[#0A2540]" /></label>
+          <label>Sort
+            <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="ml-1 rounded-lg border border-[#C3D4E2] bg-white px-2 py-1 text-[#0A2540]">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="largest">Largest first</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </label>
+          <button type="button" aria-pressed={favouritesOnly} onClick={() => setFavouritesOnly(!favouritesOnly)}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${favouritesOnly ? "bg-[#0A2540] text-white" : "border border-[#C3D4E2] bg-white text-[#0A2540]"}`}>
+            <Star className={`h-3.5 w-3.5 ${favouritesOnly ? "fill-[#F59E0B] text-[#F59E0B]" : ""}`} /> Favourites{favourites.length ? ` (${favourites.length})` : ""}
+          </button>
+          {(fromDate || toDate || favouritesOnly || search) && (
+            <button type="button" onClick={() => { setFromDate(""); setToDate(""); setFavouritesOnly(false); setSearch(""); }}
+              className="font-semibold text-[#0D9488] hover:underline">Clear filters</button>
+          )}
+          <span className="ml-auto hidden lg:inline">Tip: press / to search, ★ to keep favourites, Esc to close a preview.</span>
+        </div>
+
         {viewMode === "grid" ? (
           <div className="p-5 max-h-[580px] overflow-y-auto">
-            {assets.length === 0 ? (
+            {visibleAssets.length === 0 ? (
               <div className="py-12 text-center text-xs text-[#7A93A8]">
                 {loading
                   ? "Loading thumbnails..."
@@ -314,13 +394,15 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-                {assets.map((asset) => (
+                {visibleAssets.map((asset) => (
                   <AssetThumbnailCard
                     key={`${asset.id}-${asset.blake3_hash}`}
                     destPath={destPath}
                     asset={asset}
                     onSelect={(a, thumb) => setPreviewItem({ asset: a, thumb })}
                     onReveal={(rel) => void handleReveal(rel)}
+                    favourite={favourites.includes(asset.blake3_hash)}
+                    onToggleFavourite={toggleFavourite}
                   />
                 ))}
               </div>
@@ -340,7 +422,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D7E3EC]/60">
-                {assets.length === 0 ? (
+                {visibleAssets.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-[#7A93A8]">
                       {loading
@@ -349,7 +431,7 @@ export function LibraryPage({ destPath, onLog }: LibraryPageProps) {
                     </td>
                   </tr>
                 ) : (
-                  assets.map((asset) => (
+                  visibleAssets.map((asset) => (
                     <tr key={`${asset.id}-${asset.blake3_hash}`} className="hover:bg-[#F3F7FA]">
                       <td className="px-5 py-2.5 max-w-[300px]">
                         <div className="font-mono text-[#0A2540] truncate" title={asset.relative_local_path}>

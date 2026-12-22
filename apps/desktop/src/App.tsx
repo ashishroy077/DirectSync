@@ -54,7 +54,7 @@ import { LiveMonitor } from "./components/LiveMonitor";
 import { SettingsPage } from "./components/SettingsPage";
 import { StorageBreakdown } from "./components/StorageBreakdown";
 import { WifiSyncPanel } from "./components/WifiSyncPanel";
-import { Enhancements, Onboarding } from "./components/Enhancements";
+import { APP_VERSION, Enhancements, FamilyProfiles, Onboarding, UpdateCheck } from "./components/Enhancements";
 import type {
   AssetType,
   DeviceProfile,
@@ -1087,7 +1087,7 @@ export function App() {
           <img src="/app-icon.png" alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-0.5" />
           <div>
             <div className="font-bold leading-tight">DirectSync</div>
-            <div className="text-[11px] text-[#9DB8CC]">v0.6.0 · No cloud</div>
+            <div className="text-[11px] text-[#9DB8CC]">v{APP_VERSION} · No cloud</div>
           </div>
         </div>
         <nav className="mt-8 space-y-1">
@@ -1164,6 +1164,12 @@ export function App() {
                 )}
               </section>
 
+              <FamilyProfiles profiles={deviceProfiles} folders={deviceSubfolders} selectedFolder={selectedDeviceFolder}
+                connectedName={connectedDevice?.display_name ?? null}
+                onSelectFolder={setSelectedDeviceFolder} onSaveCurrent={handleSaveCurrentDeviceProfile}
+                onRename={(udid, name) => setDeviceProfiles((prev) => prev[udid] ? { ...prev, [udid]: { ...prev[udid], displayName: name } } : prev)}
+                onRemove={handleRemoveDeviceProfile} onOpenLibrary={() => setTab("library")} />
+              <UpdateCheck />
               <Enhancements destPath={effectiveDestPath} history={history} freeBytes={diskSpace?.availableBytes ?? null}
                 autoSyncOnUsb={autoSyncOnUsb} setAutoSyncOnUsb={setAutoSyncOnUsb}
                 autoStartWifi={autoStartWifi} setAutoStartWifi={setAutoStartWifi}

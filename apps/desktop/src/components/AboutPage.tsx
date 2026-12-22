@@ -35,7 +35,7 @@ export function AboutPage({ diagnostics, destPath, onNavigate }: AboutPageProps)
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-2xl font-bold tracking-tight text-white">DirectSync</h2>
                 <span className="rounded-full bg-[#0D9488] px-2.5 py-0.5 font-mono text-xs font-semibold text-white">
-                  v0.6.0
+                  v0.7.0
                 </span>
                 <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E7E5E4]">
                   iOS + Android
@@ -122,7 +122,7 @@ export function AboutPage({ diagnostics, destPath, onNavigate }: AboutPageProps)
           <dl className="divide-y divide-[#D7E3EC]/70 text-xs">
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-[#47617A]">Application Version</dt>
-              <dd className="font-mono font-semibold text-[#0A2540]">0.6.0 (x64 Windows)</dd>
+              <dd className="font-mono font-semibold text-[#0A2540]">0.7.0 (x64 Windows)</dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-[#47617A]">Core Engine</dt>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Copy, HardDrive, HeartPulse, QrCode, ShieldCheck, Smartphone, Sparkles, X, Zap } from "lucide-react";
+import { CheckCircle2, Copy, Download, HardDrive, HeartPulse, QrCode, RefreshCw, ShieldCheck, Smartphone, Sparkles, Users, X, Zap } from "lucide-react";
 import { formatBytes, getStorageAnalytics } from "../api";
-import type { SessionSummary, StorageAnalyticsSummary } from "../types";
+import type { DeviceProfile, SessionSummary, StorageAnalyticsSummary } from "../types";
+
+export const APP_VERSION = "0.7.0";
 
 function Switch({label,hint,checked,onChange}:{label:string;hint:string;checked:boolean;onChange:(v:boolean)=>void}){
  return <div className="flex items-center justify-between gap-4"><div><div className="text-sm font-semibold">{label}</div><div className="text-xs text-[#47617A]">{hint}</div></div>
@@ -71,4 +73,63 @@ export function Enhancements({destPath,history,freeBytes,autoSyncOnUsb,setAutoSy
    </div>
   </section>
  </div>;
+}
+
+function newer(a:string,b:string){const x=a.replace(/^v/,"").split(".").map(Number),y=b.replace(/^v/,"").split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false}
+
+export function UpdateCheck(){
+ const [state,setState]=useState<"idle"|"checking"|"current"|"available"|"error">("idle");
+ const [latest,setLatest]=useState<string|null>(null);
+ const [auto,setAuto]=useState(()=>{try{return localStorage.getItem("directsync-auto-update-check")!=="0"}catch{return true}});
+ const check=async(manual=false)=>{setState("checking");try{
+   const r=await fetch("https://api.github.com/repos/ashishroy077/DirectSync/releases/latest",{headers:{Accept:"application/vnd.github+json"}});
+   if(!r.ok)throw new Error(String(r.status));
+   const j=await r.json() as {tag_name?:string}; const tag=j.tag_name??"";
+   setLatest(tag); setState(tag&&newer(tag,APP_VERSION)?"available":"current");
+ }catch{setState(manual?"error":"idle")}};
+ useEffect(()=>{if(auto)void check();/* once on mount */},[]); // eslint-disable-line react-hooks/exhaustive-deps
+ return <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-4 shadow-[0_2px_12px_rgba(10,37,64,0.05)]" aria-label="Updates">
+  <div className="flex items-center gap-2 font-bold"><Download className="h-5 w-5 text-[#0D9488]"/>Updates</div>
+  <p className="text-sm text-[#47617A]">{state==="available"?`DirectSync ${latest} is available — you're on v${APP_VERSION}. Download the installer and run it; your backups and settings stay put.`
+   :state==="current"?`You're up to date (v${APP_VERSION}).`
+   :state==="checking"?"Checking GitHub for a newer release…"
+   :state==="error"?"Couldn't check just now (offline?). Your backups are unaffected."
+   :`You're on v${APP_VERSION}.`}</p>
+  <div className="flex flex-wrap gap-3">
+   {state==="available"
+    ?<a href="https://github.com/ashishroy077/DirectSync/releases/latest" target="_blank" rel="noreferrer" className="rounded-2xl bg-[#0D9488] px-5 py-3 text-sm font-bold text-white hover:bg-[#0F766E]">Download {latest}</a>
+    :<button type="button" onClick={()=>void check(true)} disabled={state==="checking"} className="flex items-center gap-2 rounded-2xl border border-[#C3D4E2] px-5 py-3 text-sm font-semibold hover:bg-[#F3F7FA] disabled:opacity-50"><RefreshCw className={`h-4 w-4 text-[#0D9488] ${state==="checking"?"animate-spin":""}`}/>Check for updates</button>}
+  </div>
+  <Switch label="Check automatically" hint="Once when DirectSync opens — only asks GitHub for the latest version number" checked={auto} onChange={(v)=>{setAuto(v);try{localStorage.setItem("directsync-auto-update-check",v?"1":"0")}catch{}}}/>
+ </section>;
+}
+
+export function FamilyProfiles({profiles,folders,selectedFolder,connectedName,onSelectFolder,onSaveCurrent,onRename,onRemove,onOpenLibrary}:{
+ profiles:Record<string,DeviceProfile>;folders:string[];selectedFolder:string|null;connectedName:string|null;
+ onSelectFolder:(f:string)=>void;onSaveCurrent:()=>void;onRename:(udid:string,name:string)=>void;onRemove:(udid:string)=>void;onOpenLibrary:()=>void;}){
+ const entries=Object.entries(profiles);
+ return <section className="rounded-3xl border border-[#D7E3EC] bg-white p-6 space-y-4 shadow-[0_2px_12px_rgba(10,37,64,0.05)]" aria-label="Family phones">
+  <div className="flex items-center justify-between gap-3">
+   <div className="flex items-center gap-2 font-bold"><Users className="h-5 w-5 text-[#0D9488]"/>Family phones</div>
+   {connectedName&&<button type="button" onClick={onSaveCurrent} className="rounded-xl bg-[#0A2540] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#12365C]">Save {connectedName} as a profile</button>}
+  </div>
+  <p className="text-sm text-[#47617A]">Each phone gets its own folder, settings and history — plug in any family phone and DirectSync remembers it.</p>
+  {entries.length===0&&folders.length===0&&<p className="text-sm text-[#7A93A8]">No phones saved yet. Connect a phone and save it here; the next family phone gets its own profile automatically.</p>}
+  {entries.map(([udid,prof])=><div key={udid} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#D7E3EC] bg-[#F3F7FA] px-4 py-3">
+    <Smartphone className="h-5 w-5 shrink-0 text-[#0D9488]"/>
+    <div className="min-w-0 flex-1">
+     <input aria-label={`Profile name for ${prof.displayName}`} defaultValue={prof.displayName} key={prof.displayName}
+       onBlur={(e)=>{const v=e.target.value.trim();if(v&&v!==prof.displayName)onRename(udid,v)}}
+       className="w-full max-w-xs rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-sm font-bold hover:border-[#C3D4E2] focus:border-[#0D9488] focus:bg-white focus:outline-none"/>
+     <div className="truncate px-1 text-xs text-[#47617A]">{prof.customDestPath??"Own folder in your backup folder"} · {prof.excludeScreenshots?"skips screenshots":"backs up everything"}</div>
+    </div>
+    <button type="button" onClick={onRemove.bind(null,udid)} className="text-xs font-semibold text-[#47617A] hover:text-[#0A2540]">Remove</button>
+   </div>)}
+  {folders.length>0&&<div>
+   <div className="text-sm font-semibold">Browse a phone's photos</div>
+   <div className="mt-2 flex flex-wrap gap-2">{folders.map(f=><button key={f} type="button" aria-pressed={selectedFolder===f}
+     onClick={()=>{onSelectFolder(f);onOpenLibrary()}}
+     className={`rounded-xl px-3.5 py-2 text-sm font-semibold ${selectedFolder===f?"bg-[#0D9488] text-white":"border border-[#C3D4E2] hover:bg-[#F3F7FA]"}`}>{f}</button>)}</div>
+  </div>}
+ </section>;
 }

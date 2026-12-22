@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+- Family phones: every phone gets its own profile, folder, settings and history — save the connected phone, rename profiles, and jump straight into a phone's photos from the Back up screen.
+- Searchable library: find photos by date range, sort newest/oldest/largest/name, star favourites and filter to them, press `/` to search and `Esc` to close a preview.
+- Updates: DirectSync checks GitHub for a newer release when it opens (toggleable) and offers the installer download; backups and settings are untouched by updating.
+- Restore/export is deliberately still last, planned for 1.0.0.
+
 ## 0.6.0 — 2026-12-23
 - First-run onboarding wizard: connect phone → choose folder → first backup (skippable, shown once).
 - Automatic backup up front: back up when you plug in (USB), Wi-Fi receiver on launch for QR pairing, weekly health check — plain-English toggles on the Back up screen.
