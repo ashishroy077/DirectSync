@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23
+- Full mockup UI (not just a recolour): clean navy sidebar, one job per screen.
+- Backup screen rebuilt around your phone: device card with model name (e.g. iPhone 15 Pro), new-items count and size, friendly progress ("Copying 342 of 1,240 — about 4 minutes left"), "All backed up" state.
+- Simple choices up front — Save to, Skip screenshots, Separate folder for this phone — as proper toggles; everything technical (format, date cutoff, Android folders, USB repair) under **More options**, activity/queue under **Details**.
+- One huge **Back Up Now** button; Pause/Cancel and Resume states in plain English.
+- Removed duplicate Settings/About buttons and the platform switcher from the header.
+
 ## 0.4.0 — 2026-12-22
 - Complete navy/teal redesign (#0A2540 / #0D9488 / #5EEAD4 / #F3F7FA), light + dark.
 - Real desktop shell: fixed window, no page scroll — sidebar and content panes scroll internally.

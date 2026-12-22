@@ -8,7 +8,7 @@ Deterministic, high-throughput, incremental iPhone-to-PC photo/video backup desk
 
 ## Screenshots
 
-### Back up — one button, plain English
+### Back up — your phone, one big button (v0.5.0)
 ![DirectSync backup screen](docs/screenshots/backup.svg)
 
 ### My photos — everything already on this PC
